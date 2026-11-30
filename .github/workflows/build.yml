@@ -1,43 +1,97 @@
-name: Build PDFForge APK
-on: [push, workflow_dispatch]
+name: Build PDFForge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # serve per creare la GitHub Release
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      APP_ORG: com.wonderlandcreation
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Java
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'zulu'
-        java-version: '17'
-        
-    - name: Set up Flutter
-      uses: subosito/flutter-action@v2
-      with:
-        channel: 'stable'
-        
-    - name: Backup main.dart
-      run: cp lib/main.dart lib/main.dart.bak || true
-      
-    - name: Generate Android folder
-      run: flutter create . --platforms=android
-      
-    - name: Restore main.dart
-      run: mv lib/main.dart.bak lib/main.dart || true
-      
-    - name: Install dependencies
-      run: flutter pub get
-      
-    - name: Clean project
-      run: flutter clean
-      
-    - name: Build APK
-      run: flutter build apk --release -v
-      
-    - name: Upload APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: PDFForge-APK
-        path: build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/checkout@v5
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android folder
+        # --org fissa l'ID applicazione: com.wonderlandcreation.pdfforge
+        # flutter create non sovrascrive lib/main.dart già esistente.
+        run: flutter create . --platforms=android --org "$APP_ORG" --project-name pdfforge
+
+      - name: Restore upload keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Secrets ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD mancanti: build firmato con chiave debug, AAB per Play Store non generato."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=upload"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Configure Android project
+        env:
+          SKIP_SIGNING: ${{ steps.keystore.outputs.signed == 'true' && '0' || '1' }}
+        run: python3 tool/patch_android.py
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release --build-number "$BUILD_NUMBER" -v
+
+      - name: Build App Bundle (Play Store)
+        if: steps.keystore.outputs.signed == 'true'
+        run: flutter build appbundle --release --build-number "$BUILD_NUMBER"
+
+      - name: Collect outputs
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/PDFForge-$BUILD_NUMBER.apk"
+          if [ -f build/app/outputs/bundle/release/app-release.aab ]; then
+            cp build/app/outputs/bundle/release/app-release.aab "dist/PDFForge-$BUILD_NUMBER.aab"
+          fi
+          ls -la dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: PDFForge-${{ github.run_number }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: PDFForge build ${{ github.run_number }}
+          body: |
+            Commit ${{ github.sha }}
+            - `.apk`: installa direttamente sul telefono
+            - `.aab`: da caricare su Google Play Console (solo se firmato con la chiave di upload)
+          files: dist/*
+          prerelease: true

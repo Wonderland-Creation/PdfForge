@@ -1,0 +1,5 @@
+
+# chiavi di firma in chiaro: mai nel repo
+*.jks
+*.keystore
+android/key.properties
