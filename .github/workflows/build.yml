@@ -27,15 +27,6 @@ jobs:
     - name: Restore main.dart
       run: mv lib/main.dart.bak lib/main.dart || true
       
-    - name: Set Kotlin Version
-      run: |
-        if [ -f android/build.gradle ]; then
-          sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '1.9.24'/g" android/build.gradle
-        fi
-        if [ -f android/build.gradle.kts ]; then
-          sed -i 's/id("org.jetbrains.kotlin.android") version "[^"]*"/id("org.jetbrains.kotlin.android") version "1.9.24"/g' android/build.gradle.kts
-        fi
-        
     - name: Install dependencies
       run: flutter pub get
       
@@ -43,7 +34,7 @@ jobs:
       run: flutter clean
       
     - name: Build APK
-      run: flutter build apk --release
+      run: flutter build apk --release -v
       
     - name: Upload APK
       uses: actions/upload-artifact@v4

@@ -35,17 +35,17 @@ class _HomePageState extends State<HomePage> {
   String _fileName = '';
 
   Future<void> _pickPdf() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
-      withData: true,
     );
-    if (result != null && result.files.single.bytes != null) {
-      setState(() {
-        _pdfBytes = result.files.single.bytes;
-        _fileName = result.files.single.name;
-      });
-    }
+    if (file == null) return; // annullato
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _pdfBytes = bytes;
+      _fileName = file.name;
+    });
   }
 
   @override
