@@ -71,7 +71,8 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build APK
-        run: flutter build apk --release --build-number "$BUILD_NUMBER" -v
+        # un APK per architettura: ~1/3 della dimensione di quello universale
+        run: flutter build apk --release --split-per-abi --build-number "$BUILD_NUMBER"
 
       - name: Build App Bundle (Play Store)
         if: steps.keystore.outputs.signed == 'true'
@@ -80,7 +81,9 @@ jobs:
       - name: Collect outputs
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/PDFForge-$BUILD_NUMBER.apk"
+          # arm64: quasi tutti i telefoni dal 2017; armv7: telefoni vecchi a 32 bit
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/PDFForge-$BUILD_NUMBER.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/PDFForge-$BUILD_NUMBER-telefoni-vecchi-32bit.apk"
           if [ -f build/app/outputs/bundle/release/app-release.aab ]; then
             cp build/app/outputs/bundle/release/app-release.aab "dist/PDFForge-$BUILD_NUMBER.aab"
           fi
