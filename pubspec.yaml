@@ -1,22 +1,36 @@
 name: pdfforge
-description: "Un editor PDF offline."
+description: "Editor PDF offline: modifica, crea, converti."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.10.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
+  # Editor e motore PDF (stesso autore, versioni allineate)
   dart_pdf_editor: ^16.2.0
   dart_pdf_editor_assets: ^16.2.0
+  pdf_document: ^16.2.0
+  pdf_graphics: ^16.2.0
+  # Impaginazione testo → PDF
+  pdf: ^3.13.0
+  # Word (.docx) e ZIP
+  archive: ^4.0.0
+  xml: ^6.5.0
+  # Elaborazione foto (rotazione EXIF, modalità documento)
+  image: ^4.3.0
+  # File, fotocamera, condivisione
   file_picker: ^13.4.1
+  image_picker: ^1.2.0
+  share_plus: ^13.0.0
+  cross_file: ^0.3.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true

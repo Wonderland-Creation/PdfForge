@@ -23,7 +23,7 @@ PDFForge - Editor PDF offline
 
 **Descrizione breve (max 80):**
 ```
-Modifica, firma, annota, unisci e dividi PDF. Gratis, offline, senza pubblicità.
+Modifica, firma, scansiona e converti PDF in Word. Gratis, offline, senza ads.
 ```
 
 **Descrizione completa (max 4000):**
@@ -43,6 +43,11 @@ COSA PUOI FARE
 • Estrarre pagine in un nuovo PDF
 • Dividere un PDF in più file
 • Annulla / ripeti illimitati
+• Scansionare documenti con la fotocamera
+• Creare PDF da foto, immagini o testo
+• Convertire Word (.docx) e TXT in PDF
+• Esportare PDF in Word, testo o immagini
+• Comprimere e ruotare i PDF
 • Salvare dove vuoi tu
 
 PRIVACY PRIMA DI TUTTO
@@ -75,6 +80,11 @@ WHAT YOU CAN DO
 • Extract pages into a new PDF
 • Split a PDF into multiple files
 • Unlimited undo / redo
+• Scan documents with the camera into PDF
+• Create PDFs from images or text
+• Convert Word (.docx) and TXT to PDF
+• Export PDF to Word, text or images
+• Compress and rotate PDFs
 • Save wherever you want
 
 PRIVACY FIRST

@@ -20,6 +20,10 @@ PDFForge ("l'app") è un editor PDF per Android sviluppato da Kreshnik Aliaj (Wo
 
 L'app accede ai file solo quando li selezioni tu tramite il selettore di documenti di sistema. Non chiede l'accesso a tutta la memoria del dispositivo.
 
+La fotocamera viene usata solo quando tocchi "Scansiona" per fotografare un documento: le foto restano sul dispositivo e vengono usate solo per creare il PDF.
+
+Quando usi "Condividi", il file viene passato all'app che scegli tu (ad esempio email o messaggistica) tramite il menu di condivisione di Android.
+
 ## Minori
 
 L'app non raccoglie dati di alcun utente, minori compresi.
