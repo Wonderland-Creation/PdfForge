@@ -18,7 +18,7 @@ dependencies:
   pdf: ^3.13.0
   # Word (.docx) e ZIP
   archive: ^4.0.0
-  xml: ^6.5.0
+  xml: ^7.0.1
   # Elaborazione foto (rotazione EXIF, modalità documento)
   image: ^4.3.0
   # File, fotocamera, condivisione
