@@ -77,3 +77,31 @@ if "ai.onnxruntime" not in rules:
     proguard.write_text(rules)
 
 print("android/ configurato: firma release + label", APP_LABEL)
+
+# Alcuni plugin (onnxruntime per l'OCR) compilano ancora contro android-33,
+# mentre le dipendenze AndroidX richiedono almeno 34: si alza il compileSdk
+# delle librerie Android che restano indietro.
+root_gradle = pathlib.Path("android/build.gradle.kts")
+if root_gradle.exists():
+    rg = root_gradle.read_text()
+    marker = "// pdfforge: compileSdk minimo per i plugin"
+    if marker not in rg:
+        block = f"""
+{marker}
+subprojects {{
+    val raiseCompileSdk: Project.() -> Unit = {{
+        extensions.findByType(com.android.build.api.dsl.CommonExtension::class.java)?.let {{ android ->
+            val current = android.compileSdk ?: 0
+            if (current < 36) android.compileSdk = 36
+        }}
+    }}
+    if (state.executed) raiseCompileSdk() else afterEvaluate {{ raiseCompileSdk() }}
+}}
+"""
+        anchor = "subprojects {\n    project.evaluationDependsOn"
+        if anchor in rg:
+            rg = rg.replace(anchor, block.lstrip("\n") + "\n" + anchor, 1)
+        else:
+            rg += block
+        root_gradle.write_text(rg)
+        print("compileSdk minimo 36 per i plugin")
