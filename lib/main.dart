@@ -64,6 +64,8 @@ final _sections = <(String, List<_Tool>)>[
   (
     'Strumenti',
     [
+      _Tool(Icons.verified_user, 'Firma digitale', signPdfFromDevice),
+      _Tool(Icons.text_fields, 'OCR testo', (c) => ocrFlow(c)),
       _Tool(Icons.merge_type, 'Unisci PDF', (c) => _push(c, const MergePage())),
       _Tool(Icons.compress, 'Comprimi', (c) => compressFlow(c)),
       _Tool(Icons.rotate_90_degrees_cw, 'Ruota pagine', (c) => rotateFlow(c)),

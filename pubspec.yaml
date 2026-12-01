@@ -14,8 +14,13 @@ dependencies:
   dart_pdf_editor_assets: ^16.2.0
   pdf_document: ^16.2.0
   pdf_graphics: ^16.2.0
+  # OCR sul telefono (PP-OCRv5 + ONNX Runtime, modello scaricato una volta)
+  pdf_ocr_ondevice: ^16.2.0
   # Impaginazione testo → PDF
   pdf: ^3.13.0
+  # Certificati di firma .p12/.pfx (cifrature AES, 3DES, RC2) e hash
+  pointycastle: ^4.0.0
+  crypto: ^3.0.6
   # Word (.docx) e ZIP
   archive: ^4.0.0
   xml: ^7.0.1

@@ -168,8 +168,9 @@ IconData _iconFor(String name) {
   return Icons.insert_drive_file;
 }
 
-void openEditor(BuildContext context, Uint8List bytes, String name) {
+void openEditor(BuildContext context, Uint8List bytes, String name, {bool sign = false}) {
   Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => EditorPage(bytes: bytes, name: name)),
+    MaterialPageRoute<void>(
+        builder: (_) => EditorPage(bytes: bytes, name: name, signOnOpen: sign)),
   );
 }

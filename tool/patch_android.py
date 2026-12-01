@@ -59,6 +59,21 @@ if os.environ.get("SKIP_SIGNING") != "1":
 if manifest.exists():
     m = manifest.read_text()
     m = re.sub(r'android:label="[^"]*"', f'android:label="{APP_LABEL}"', m, count=1)
+    # Internet serve solo per scaricare una volta il modello OCR, su richiesta
+    # dell'utente. Nessun documento viene inviato.
+    if "android.permission.INTERNET" not in m:
+        m = m.replace(
+            "<application",
+            '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+            1,
+        )
     manifest.write_text(m)
+
+# R8 non deve eliminare le classi Java di ONNX Runtime usate via JNI dall'OCR.
+proguard = pathlib.Path("android/app/proguard-rules.pro")
+rules = proguard.read_text() if proguard.exists() else ""
+if "ai.onnxruntime" not in rules:
+    rules += "\n-keep class ai.onnxruntime.** { *; }\n-dontwarn ai.onnxruntime.**\n"
+    proguard.write_text(rules)
 
 print("android/ configurato: firma release + label", APP_LABEL)

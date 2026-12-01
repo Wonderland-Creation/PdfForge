@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/converters.dart';
 import '../services/files.dart';
+import '../services/ocr.dart';
+import 'actions.dart';
 import 'common.dart';
 
 /// Crea un PDF da foto: fotocamera (stile scanner) o immagini dal telefono.
@@ -28,10 +30,15 @@ class _ScanPageState extends State<ScanPage> {
   final _picker = ImagePicker();
   final _pages = <_Shot>[];
   bool _documentMode = true;
+  bool _ocr = false; // testo ricercabile con OCR
 
   @override
   void initState() {
     super.initState();
+    // Se il modello OCR è già sul telefono, l'OCR parte attivo.
+    Ocr.isReady().then((ready) {
+      if (ready && mounted) setState(() => _ocr = true);
+    }).catchError((_) {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.startWithCamera ? _camera() : _gallery();
     });
@@ -62,6 +69,8 @@ class _ScanPageState extends State<ScanPage> {
     if (_pages.isEmpty) return;
     final shots = [for (final p in _pages) p.bytes];
     final doc = _documentMode;
+    final ocr = _ocr && await Ocr.isReady();
+    if (!mounted) return;
     final pdf = await runTask(context, 'Preparo le pagine…', (setLabel) async {
       final prepared = <Uint8List>[];
       for (var i = 0; i < shots.length; i++) {
@@ -69,7 +78,11 @@ class _ScanPageState extends State<ScanPage> {
         prepared.add(await compute(_prepare, (shots[i], doc)));
       }
       setLabel('Creo il PDF…');
-      return compute(imagesToPdf, prepared);
+      final pdf = await compute(imagesToPdf, prepared);
+      if (!ocr) return pdf;
+      final result = await Ocr.run(pdf,
+          onPage: (i, n) => setLabel(i < n ? 'Riconosco il testo… pagina ${i + 1} di $n' : 'Salvo…'));
+      return result.bytes;
     });
     if (pdf != null && mounted) {
       final now = DateTime.now();
@@ -94,6 +107,19 @@ class _ScanPageState extends State<ScanPage> {
             onChanged: (v) => setState(() => _documentMode = v),
             title: const Text('Modalità documento'),
             subtitle: const Text('Bianco e nero ad alto contrasto, file più leggero'),
+          ),
+          SwitchListTile(
+            value: _ocr,
+            onChanged: (v) async {
+              if (!v) {
+                setState(() => _ocr = false);
+                return;
+              }
+              final ready = await ensureOcrModel(context);
+              if (mounted) setState(() => _ocr = ready);
+            },
+            title: const Text('Testo ricercabile (OCR)'),
+            subtitle: const Text('Puoi cercare e copiare il testo del documento'),
           ),
           const Divider(height: 1),
           Expanded(

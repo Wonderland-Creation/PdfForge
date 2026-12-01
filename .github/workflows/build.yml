@@ -70,6 +70,26 @@ jobs:
         continue-on-error: true
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Test firma digitale con certificati .p12 reali
+        run: |
+          set -e
+          mkdir -p test/fixtures
+          cd test/fixtures
+          # CA di prova + certificato del firmatario emesso dalla CA
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=PDFForge Test CA"
+          openssl req -newkey rsa:2048 -nodes -keyout k.pem -out req.csr -subj "/CN=Mario Rossi PDFForge"
+          openssl x509 -req -in req.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out c.pem -days 30
+          # formato moderno (OpenSSL 3 / Windows 10+), con catena
+          openssl pkcs12 -export -inkey k.pem -in c.pem -certfile ca.pem -out modern.p12 -passout pass:Prova123!
+          # formato legacy (3DES + RC2-40), tipico dei vecchi export
+          openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out legacy.p12 -passout pass:Prova123! \
+            || echo "::warning::provider legacy di OpenSSL non disponibile: test legacy saltato"
+          openssl pkcs12 -export -inkey k.pem -in c.pem -out nopass.p12 -passout pass:
+          openssl pkcs12 -export -inkey k.pem -in c.pem -keypbe AES-128-CBC -certpbe AES-128-CBC \
+            -macalg sha1 -out aes128_sha1.p12 -passout "pass:àèé ü"
+          cd ../..
+          flutter test test/pkcs12_test.dart
+
       - name: Build APK
         # un APK per architettura: ~1/3 della dimensione di quello universale
         run: flutter build apk --release --split-per-abi --build-number "$BUILD_NUMBER"

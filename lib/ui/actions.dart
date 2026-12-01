@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../services/converters.dart';
 import '../services/doc_model.dart';
 import '../services/files.dart';
+import '../services/ocr.dart';
 import '../services/pdf_writer.dart';
 import '../services/render.dart';
 import 'common.dart';
@@ -33,6 +34,12 @@ Future<PickedFile?> _pickPdf(BuildContext context) async {
 Future<void> openPdfFromDevice(BuildContext context) async {
   final f = await _pickPdf(context);
   if (f != null && context.mounted) openEditor(context, f.bytes, f.name);
+}
+
+/// Sceglie un PDF e lo apre direttamente sulla firma digitale.
+Future<void> signPdfFromDevice(BuildContext context) async {
+  final f = await _pickPdf(context);
+  if (f != null && context.mounted) openEditor(context, f.bytes, f.name, sign: true);
 }
 
 Future<void> newBlankPdf(BuildContext context) async {
@@ -118,10 +125,29 @@ Future<void> _pdfToTextual(BuildContext context,
     fileName = f.name;
   }
   if (!context.mounted) return;
-  final source = bytes;
+  var source = bytes;
   final base = baseNameOf(fileName);
+
+  // PDF scansionato (solo immagini): propone l'OCR prima di convertire.
+  final hasText = await compute(_hasText, source);
+  if (!hasText) {
+    if (!context.mounted) return;
+    final go = await _confirm(
+      context,
+      'PDF scansionato',
+      'Questo PDF contiene solo immagini, senza testo. Vuoi riconoscere il testo '
+          'con l\'OCR e poi convertirlo?',
+      'Riconosci e converti',
+    );
+    if (go != true || !context.mounted) return;
+    final ocr = await _ocrBytes(context, source);
+    if (ocr == null || !context.mounted) return;
+    source = ocr.bytes;
+  }
+  if (!context.mounted) return;
+  final input = source;
   final out = await runTask(context, word ? 'Converto in Word…' : 'Estraggo il testo…',
-      (_) => compute(_pdfTextual, (source, base, word)));
+      (_) => compute(_pdfTextual, (input, base, word)));
   if (out != null && context.mounted) {
     await showResult(context,
         bytes: out,
@@ -233,11 +259,89 @@ Future<void> rotateFlow(BuildContext context, {Uint8List? pdf, String? name}) as
   }
 }
 
+// ------------------------------------------------------------------ OCR
+
+Future<bool?> _confirm(BuildContext context, String title, String body, String ok) =>
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+        ],
+      ),
+    );
+
+/// Si assicura che il modello OCR sia sul telefono, chiedendo il permesso di
+/// scaricarlo la prima volta. True se è pronto.
+Future<bool> ensureOcrModel(BuildContext context) async {
+  if (!Ocr.supported) {
+    toast(context, 'OCR non disponibile su questo dispositivo');
+    return false;
+  }
+  if (await Ocr.isReady()) return true;
+  if (!context.mounted) return false;
+  final go = await _confirm(
+    context,
+    'Scaricare il modello OCR?',
+    'Per riconoscere il testo serve scaricare una sola volta il modello OCR '
+        '(circa ${Ocr.downloadMb} MB, meglio con il Wi-Fi).\n\n'
+        'Dopo funziona senza Internet. I tuoi documenti restano sempre sul telefono: '
+        'non viene inviato nulla.',
+    'Scarica',
+  );
+  if (go != true || !context.mounted) return false;
+  final ok = await runTask(context, 'Scarico il modello OCR…', (setLabel) async {
+    await Ocr.download(
+      onProgress: (pct) =>
+          setLabel(pct == null ? 'Scarico il modello OCR…' : 'Scarico il modello OCR… $pct%'),
+    );
+    return true;
+  });
+  return ok == true;
+}
+
+/// OCR su [pdf] con avanzamento. Null se annullato o fallito.
+Future<OcrResult?> _ocrBytes(BuildContext context, Uint8List pdf) async {
+  if (!await ensureOcrModel(context) || !context.mounted) return null;
+  return runTask(context, 'Riconosco il testo…', (setLabel) {
+    return Ocr.run(pdf,
+        onPage: (i, n) => setLabel(i < n ? 'Riconosco il testo… pagina ${i + 1} di $n' : 'Salvo…'));
+  });
+}
+
+/// Rende ricercabile un PDF scansionato. Se [pdf] è null lo fa scegliere.
+Future<void> ocrFlow(BuildContext context, {Uint8List? pdf, String? name}) async {
+  var bytes = pdf;
+  var fileName = name ?? 'documento.pdf';
+  if (bytes == null) {
+    final f = await _pickPdf(context);
+    if (f == null) return;
+    bytes = f.bytes;
+    fileName = f.name;
+  }
+  if (!context.mounted) return;
+  final result = await _ocrBytes(context, bytes);
+  if (result == null || !context.mounted) return;
+  if (result.lines == 0) {
+    toast(context, 'Nessun testo nuovo da riconoscere: il PDF è già ricercabile o non contiene scritte');
+    return;
+  }
+  await showResult(context,
+      bytes: result.bytes,
+      fileName: '${baseNameOf(fileName)}_ocr.pdf',
+      detail: '${result.lines} righe riconosciute · ${formatSize(result.bytes.length)}');
+}
+
 // ------------------------------------------------------------------ isolate
 // Funzioni top-level: compute() le esegue in un isolate senza trascinarsi
 // dietro BuildContext o altri oggetti non trasferibili.
 
 Uint8List _blank(void _) => blankPdf();
+
+bool _hasText(Uint8List pdf) => extractPdfText(pdf).any((p) => p.trim().isNotEmpty);
 
 Uint8List _docx((List<DocBlock>, String) a) => buildDocx(a.$1, title: a.$2);
 

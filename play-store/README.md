@@ -48,10 +48,12 @@ COSA PUOI FARE
 • Convertire Word (.docx) e TXT in PDF
 • Esportare PDF in Word, testo o immagini
 • Comprimere e ruotare i PDF
+• Firma digitale PAdES con il tuo certificato (.p12 / .pfx)
+• OCR: rendere ricercabile il testo dei PDF scansionati
 • Salvare dove vuoi tu
 
 PRIVACY PRIMA DI TUTTO
-I tuoi documenti non lasciano mai il telefono. PDFForge funziona senza Internet e non raccoglie alcun dato.
+I tuoi documenti non lasciano mai il telefono. PDFForge funziona senza Internet e non raccoglie alcun dato (serve la rete solo per scaricare una volta il modello OCR, se lo usi).
 
 GRATIS E SENZA PUBBLICITÀ
 Nessun abbonamento, nessuna funzione bloccata, nessuna pubblicità.
@@ -85,10 +87,12 @@ WHAT YOU CAN DO
 • Convert Word (.docx) and TXT to PDF
 • Export PDF to Word, text or images
 • Compress and rotate PDFs
+• PAdES digital signatures with your certificate (.p12 / .pfx)
+• OCR: make scanned PDFs searchable
 • Save wherever you want
 
 PRIVACY FIRST
-Your documents never leave your phone. PDFForge works without Internet and collects no data.
+Your documents never leave your phone. PDFForge works without Internet and collects no data (the network is used only for a one-time OCR model download, if you use OCR).
 
 FREE, NO ADS
 No subscriptions, no locked features, no ads.
