@@ -74,7 +74,7 @@ final _sections = <(String, List<_Tool>)>[
     'Crea PDF',
     [
       _Tool(Icons.document_scanner, 'Scansiona', (c) => _push(c, const ScanPage())),
-      _Tool(Icons.photo_library, 'Da immagini',
+      _Tool(Icons.crop_rotate, 'Raddrizza foto',
           (c) => _push(c, const ScanPage(startWithCamera: false))),
       _Tool(Icons.edit_note, 'Da testo', (c) => _push(c, const TextPage())),
       _Tool(Icons.note_add, 'Pagina vuota', newBlankPdf),
