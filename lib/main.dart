@@ -1,7 +1,9 @@
 import 'package:dart_pdf_editor_assets/dart_pdf_editor_assets.dart';
 import 'package:flutter/material.dart';
 
+import 'services/incoming.dart';
 import 'ui/actions.dart';
+import 'ui/common.dart';
 import 'ui/merge_page.dart';
 import 'ui/scan_page.dart';
 import 'ui/text_page.dart';
@@ -12,12 +14,38 @@ void main() {
   runApp(const PdfForgeApp());
 }
 
-class PdfForgeApp extends StatelessWidget {
+final _navigatorKey = GlobalKey<NavigatorState>();
+
+class PdfForgeApp extends StatefulWidget {
   const PdfForgeApp({super.key});
+
+  @override
+  State<PdfForgeApp> createState() => _PdfForgeAppState();
+}
+
+class _PdfForgeAppState extends State<PdfForgeApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Il Navigator esiste solo dopo il primo frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      IncomingFiles.listen(
+        onFile: (f) {
+          final ctx = _navigatorKey.currentContext;
+          if (ctx != null) openEditor(ctx, f.bytes, f.name);
+        },
+        onError: (e) {
+          final ctx = _navigatorKey.currentContext;
+          if (ctx != null) toast(ctx, 'Impossibile aprire il PDF: $e');
+        },
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'PDFForge',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
