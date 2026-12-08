@@ -49,8 +49,7 @@ Uint8List zipJpegs(List<Uint8List> jpegs, String baseName) {
     final name = '${baseName}_pagina_${(i + 1).toString().padLeft(width, '0')}.jpg';
     archive.addFile(ArchiveFile(name, jpegs[i].length, jpegs[i]));
   }
-  final List<int>? zipped = ZipEncoder().encode(archive);
-  return Uint8List.fromList(zipped!);
+  return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
 /// Un PDF A4 con una immagine (JPEG) per pagina, centrata e adattata.

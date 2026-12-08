@@ -1,8 +1,6 @@
 /// PDF ricevuti da altre app tramite "Apri con" / "Condividi" (solo Android).
 library;
 
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
