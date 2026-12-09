@@ -12,6 +12,7 @@ import 'package:pdf_graphics/pdf_graphics.dart' show PdfTextExtractor;
 import 'package:xml/xml.dart';
 
 import 'doc_model.dart';
+import 'doc_scan.dart';
 
 // =========================================================== immagini → PDF
 
@@ -31,10 +32,24 @@ Uint8List prepareImage(Uint8List bytes, {bool document = false, int maxSide = 24
         : img.copyResize(image, height: maxSide, interpolation: img.Interpolation.average);
   }
   if (document) {
-    image = img.grayscale(image);
-    image = img.adjustColor(image, contrast: 1.6, brightness: 1.08);
+    // effetto scanner: toglie ombre e luce non uniforme, carta bianca
+    final rgb = image.convert(format: img.Format.uint8, numChannels: 3);
+    final clean = cleanDocument(Raster(rgb.width, rgb.height,
+        Uint8List.fromList(rgb.getBytes(order: img.ChannelOrder.rgb))));
+    image = img.grayscale(rasterToImage(clean));
   }
   return img.encodeJpg(image, quality: document ? 80 : 85);
+}
+
+/// Un'immagine → se stessa (.jpg); più immagini → .zip.
+Uint8List zipJpegs(List<Uint8List> jpegs, String baseName) {
+  final archive = Archive();
+  final width = jpegs.length.toString().length.clamp(2, 4);
+  for (var i = 0; i < jpegs.length; i++) {
+    final name = '${baseName}_pagina_${(i + 1).toString().padLeft(width, '0')}.jpg';
+    archive.addFile(ArchiveFile(name, jpegs[i].length, jpegs[i]));
+  }
+  return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
 /// Un PDF A4 con una immagine (JPEG) per pagina, centrata e adattata.

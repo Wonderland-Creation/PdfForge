@@ -67,7 +67,36 @@ if manifest.exists():
             '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
             1,
         )
+    # "Apri con" / "Condividi" da file manager, WhatsApp, Gmail, Drive...:
+    # senza questi intent-filter Android non propone mai PDFForge.
+    if "android.intent.action.VIEW" not in m:
+        filters = """
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="application/pdf"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/pdf"/>
+            </intent-filter>
+        </activity>"""
+        if "</activity>" not in m:
+            sys.exit("</activity> non trovato in AndroidManifest.xml")
+        # la prima </activity> è MainActivity nel template di flutter create
+        m = re.sub(r"[ \t]*</activity>", filters.lstrip("\n"), m, count=1)
     manifest.write_text(m)
+
+# MainActivity che legge il PDF ricevuto e lo passa a Flutter (canale pdfforge/incoming)
+activity_src = pathlib.Path(__file__).parent / "android" / "MainActivity.kt"
+activities = list(pathlib.Path("android/app/src/main").rglob("MainActivity.kt"))
+if len(activities) != 1:
+    sys.exit(f"MainActivity.kt atteso 1, trovati {len(activities)}")
+activities[0].write_text(activity_src.read_text())
+print("intent-filter PDF + MainActivity:", activities[0])
 
 # R8 non deve eliminare le classi Java di ONNX Runtime usate via JNI dall'OCR.
 proguard = pathlib.Path("android/app/proguard-rules.pro")
