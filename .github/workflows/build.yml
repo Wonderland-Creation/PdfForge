@@ -99,12 +99,6 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: TEMP schermate nel log
-        if: always()
-        run: |
-          for f in build/schermate/*; do echo "@@F $f"; base64 -w 3000 "$f" | sed 's/^/@@D /'; done
-          echo '@@F pubspec.lock'; base64 -w 3000 pubspec.lock | sed 's/^/@@D /'
-
       - name: Build APK
         # un APK per architettura: ~1/3 della dimensione di quello universale
         run: flutter build apk --release --split-per-abi --build-number "$BUILD_NUMBER"
