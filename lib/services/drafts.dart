@@ -4,7 +4,6 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -29,6 +28,13 @@ class Drafts {
   static Directory? _dir;
   static Future<Directory> _folder() async =>
       _dir ??= await Directory(await Android.draftsDir()).create(recursive: true);
+
+  /// Per le prove, che usano ogni volta una cartella nuova.
+  @visibleForTesting
+  static void forgetFolder() {
+    _dir = null;
+    pending.value = const [];
+  }
 
   static Future<File> _pdf(String id) async => File('${(await _folder()).path}/$id.pdf');
   static Future<File> _info(String id) async => File('${(await _folder()).path}/$id.json');

@@ -9,24 +9,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
 import 'package:pdfforge/services/cie_card.dart';
 import 'package:pdfforge/services/cie_identity.dart';
-import 'package:pointycastle/asn1.dart';
 
 import 'support/sim_cie.dart';
-
-/// Modulo ed esponente privato da una chiave PKCS#8.
-(BigInt, BigInt) _key(Uint8List pkcs8) {
-  final outer = ASN1Parser(pkcs8).nextObject() as ASN1Sequence;
-  final inner = ASN1Parser((outer.elements![2] as ASN1OctetString).octets!).nextObject();
-  final n = (inner as ASN1Sequence).elements!;
-  return ((n[1] as ASN1Integer).integer!, (n[3] as ASN1Integer).integer!);
-}
+import 'support/test_key.dart';
 
 void main() {
-  final cert = File('test/fixtures/cie.der'), key = File('test/fixtures/cie.key');
+  final cert = File('test/fixtures/cie.der');
   final skip = cert.existsSync() ? null : 'certificati di prova assenti';
 
   SimCie sim({bool nxp = false, bool gemalto = false, bool eof = false, bool late = false}) {
-    final (n, d) = _key(key.readAsBytesSync());
+    final (n, d) = testKey();
     return SimCie(
       modulus: n,
       privateExponent: d,

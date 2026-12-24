@@ -119,12 +119,14 @@ jobs:
           ls -la dist
 
       - name: Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v5
         with:
           name: PDFForge-${{ github.run_number }}
           path: |
             dist/*
             pubspec.lock
+            build/schermate/*
 
       - name: Publish GitHub Release
         # gli altri rami compilano senza pubblicare

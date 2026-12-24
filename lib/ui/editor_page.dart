@@ -180,7 +180,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Future<void> _onSave(Uint8List bytes) async {
     _current = bytes;
     final uri = _uri;
-    if (uri == null) return _onSaveNew(bytes, '$_base.pdf');
+    if (uri == null) {
+      await _onSaveNew(bytes, '$_base.pdf');
+      return;
+    }
     try {
       await Android.write(uri, bytes);
       if (mounted) toast(context, 'Salvato in «$_name»');
