@@ -225,10 +225,10 @@ void main() {
         modulus: n, privateExponent: d, certificate: File('test/fixtures/cie.der').readAsBytesSync());
     await open(tester, phone, 'contratto.pdf');
     await until(tester, () => shown(PdfEditorView), 'editor');
+    await tester.pump(const Duration(seconds: 1)); // fine dell'animazione
     await tester.tap(find.byTooltip('Esporta e strumenti'));
-    await until(tester, () => shown('Firma digitale'), 'menu');
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('Firma digitale'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Firma digitale').last);
     await until(tester, () => shown('(CIE)'), 'scelta della firma');
     await shot(tester, '5_firma');
     await tester.tap(find.textContaining('(CIE)'));
