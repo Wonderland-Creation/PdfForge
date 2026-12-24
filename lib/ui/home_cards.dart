@@ -51,7 +51,7 @@ class DraftsCard extends StatelessWidget {
         builder: (context, drafts, _) => drafts.isEmpty
             ? const SizedBox.shrink()
             : Card(
-                margin: const EdgeInsets.only(bottom: 12),
+                margin: const EdgeInsets.fromLTRB(4, 4, 4, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -176,7 +176,7 @@ class _DefaultAppCardState extends State<DefaultAppCard> with WidgetsBindingObse
     final now = _now;
     if (now == null || now.isSelf || now.hidden) return const SizedBox.shrink();
     return Card(
-      margin: const EdgeInsets.only(top: 12),
+      margin: const EdgeInsets.fromLTRB(4, 8, 4, 4),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
         child: Column(

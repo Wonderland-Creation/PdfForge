@@ -125,6 +125,13 @@ void main() {
     fail('non succede: $what');
   }
 
+  /// Aspetta la fine delle animazioni (l'editor ne ha di continue).
+  Future<void> rest(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   bool shown(Object what) => switch (what) {
         final String s => find.textContaining(s).evaluate().isNotEmpty,
         final Type t => find.byType(t).evaluate().isNotEmpty,
@@ -184,7 +191,7 @@ void main() {
     editor(tester).onSave!(session.bytes);
     await until(tester, () => shown('Salvataggio non riuscito'), 'avviso');
     await tester.tap(find.text('Annulla'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await rest(tester);
     expect(drafts.listSync(), hasLength(2));
 
     phone.writeFails = false;
@@ -225,21 +232,22 @@ void main() {
         modulus: n, privateExponent: d, certificate: File('test/fixtures/cie.der').readAsBytesSync());
     await open(tester, phone, 'contratto.pdf');
     await until(tester, () => shown(PdfEditorView), 'editor');
-    await tester.pump(const Duration(seconds: 1)); // fine dell'animazione
+    await rest(tester);
     await tester.tap(find.byTooltip('Esporta e strumenti'));
-    await tester.pump(const Duration(seconds: 1));
+    await rest(tester);
     await tester.tap(find.text('Firma digitale').last);
     await until(tester, () => shown('(CIE)'), 'scelta della firma');
+    await rest(tester);
     await shot(tester, '5_firma');
     await tester.tap(find.textContaining('(CIE)'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await rest(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Firma'));
     await until(tester, () => shown('PIN della CIE'), 'PIN');
-    await tester.pump(const Duration(milliseconds: 400));
+    await rest(tester);
 
     Future<void> pin(String value) async {
       await tester.enterText(find.byType(TextField).last, value);
-      await tester.pump();
+      await rest(tester);
       if (value == '11111111') await shot(tester, '6_pin');
       await tester.tap(find.text('Continua'));
       await until(tester, () => shown('Appoggia la carta'), 'attesa carta');
