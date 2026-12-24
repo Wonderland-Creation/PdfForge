@@ -12,6 +12,7 @@ dependencies:
   # Editor e motore PDF (stesso autore, versioni allineate)
   dart_pdf_editor: ^16.2.0
   dart_pdf_editor_assets: ^16.2.0
+  pdf_cos: ^16.2.0
   pdf_document: ^16.2.0
   pdf_graphics: ^16.2.0
   # OCR sul telefono (PP-OCRv5 + ONNX Runtime, modello scaricato una volta)
