@@ -1,7 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:pdf_cos/pdf_cos.dart' show CosPasswordException;
 
+import '../services/converters.dart';
 import '../services/files.dart';
 import 'editor_page.dart';
 
@@ -19,11 +23,10 @@ void toast(BuildContext context, String msg) {
 
 /// Messaggio d'errore leggibile per i problemi più comuni.
 String describeError(Object e) {
-  final s = e.toString();
-  if (s.contains('Password') || s.contains('password') || s.contains('encrypt')) {
-    return 'Il PDF è protetto da password';
-  }
   if (e is FormatException) return e.message;
+  if (e is PlatformException) return e.message ?? e.code;
+  if (e is CosPasswordException) return 'Il PDF è protetto da password';
+  final s = e.toString();
   return s.length > 160 ? '${s.substring(0, 160)}…' : s;
 }
 
@@ -68,6 +71,104 @@ Future<T?> runTask<T>(
   }
 }
 
+/// Domanda con conferma. True solo se l'utente accetta.
+Future<bool> confirm(BuildContext context, String title, String body, String ok,
+        {String cancel = 'Annulla'}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Verifica che [file] sia un PDF leggibile e, se è protetto, chiede la
+/// password. Null se l'utente rinuncia o il file non si può aprire.
+Future<PickedFile?> unlockPdf(BuildContext context, PickedFile file) async {
+  var password = file.password;
+  var wrong = false;
+  while (true) {
+    final access = await compute(_probe, (file.bytes, password));
+    if (!context.mounted) return null;
+    if (access == PdfAccess.ok) return file.withPassword(password);
+    if (access == PdfAccess.damaged) {
+      toast(context, '«${file.name}» è danneggiato o non è un PDF');
+      return null;
+    }
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (_) => _PasswordDialog(file.name, wrong: wrong),
+    );
+    if (typed == null || !context.mounted) return null;
+    password = typed;
+    wrong = true;
+  }
+}
+
+PdfAccess _probe((Uint8List, String) a) => probePdf(a.$1, a.$2);
+
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog(this.name, {required this.wrong});
+  final String name;
+  final bool wrong;
+
+  @override
+  State<_PasswordDialog> createState() => _PasswordDialogState();
+}
+
+class _PasswordDialogState extends State<_PasswordDialog> {
+  final _text = TextEditingController();
+  bool _hidden = true;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    if (_text.text.isNotEmpty) Navigator.pop(context, _text.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('PDF protetto'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Per aprire «${widget.name}» serve la password.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _text,
+              autofocus: true,
+              obscureText: _hidden,
+              onSubmitted: (_) => _ok(),
+              decoration: InputDecoration(
+                labelText: 'Password',
+                errorText: widget.wrong ? 'Password errata, riprova' : null,
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: _hidden ? 'Mostra' : 'Nascondi',
+                  icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
+                  onPressed: () => setState(() => _hidden = !_hidden),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla')),
+          FilledButton(onPressed: _ok, child: const Text('Apri')),
+        ],
+      );
+}
+
 /// Foglio con il risultato di un'operazione: salva, condividi e, per i PDF,
 /// apri nell'editor.
 Future<void> showResult(
@@ -75,6 +176,7 @@ Future<void> showResult(
   required Uint8List bytes,
   required String fileName,
   String? detail,
+  String password = '',
 }) {
   final isPdf = fileName.toLowerCase().endsWith('.pdf');
   return showModalBottomSheet<void>(
@@ -114,7 +216,8 @@ Future<void> showResult(
                   label: const Text('Apri nell\'editor'),
                   onPressed: () {
                     Navigator.pop(sheet);
-                    openEditor(context, bytes, fileName);
+                    openEditor(context, PickedFile(fileName, bytes, password: password),
+                        unsaved: true);
                   },
                 ),
               ),
@@ -168,9 +271,13 @@ IconData _iconFor(String name) {
   return Icons.insert_drive_file;
 }
 
-void openEditor(BuildContext context, Uint8List bytes, String name, {bool sign = false}) {
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-        builder: (_) => EditorPage(bytes: bytes, name: name, signOnOpen: sign)),
-  );
-}
+/// Apre [file] nell'editor. [unsaved]: non è ancora stato salvato da nessuna
+/// parte, quindi va protetto subito con una bozza. [draftId]: ripresa di una
+/// bozza esistente.
+Future<void> openEditor(BuildContext context, PickedFile file,
+        {bool sign = false, bool unsaved = false, String? draftId}) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+          builder: (_) =>
+              EditorPage(file: file, signOnOpen: sign, unsaved: unsaved, draftId: draftId)),
+    );

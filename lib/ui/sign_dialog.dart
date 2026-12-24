@@ -5,8 +5,11 @@ import 'package:pdf_document/pdf_document.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
+import '../services/android.dart';
+import '../services/cie_identity.dart';
 import '../services/files.dart';
 import '../services/pkcs12.dart';
+import 'cie_sheet.dart';
 import 'common.dart';
 
 /// Cosa serve per firmare: identità (chiave + certificati) e dati visibili.
@@ -58,11 +61,14 @@ Future<SignOptions?> showSignDialog(BuildContext context) => showModalBottomShee
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => const _SignSheet(),
+      builder: (_) => _SignSheet(context),
     );
 
 class _SignSheet extends StatefulWidget {
-  const _SignSheet();
+  const _SignSheet(this.page);
+
+  /// La pagina che resta aperta sotto, da cui mostrare la finestra della CIE.
+  final BuildContext page;
 
   @override
   State<_SignSheet> createState() => _SignSheetState();
@@ -77,6 +83,16 @@ class _SignSheetState extends State<_SignSheet> {
   String? _error;
   bool _busy = false;
   bool _obscure = true;
+  bool _cie = false;
+  NfcState _nfc = NfcState.missing;
+
+  @override
+  void initState() {
+    super.initState();
+    Android.nfcState().then((s) {
+      if (mounted) setState(() => _nfc = s);
+    });
+  }
 
   @override
   void dispose() {
@@ -121,12 +137,19 @@ class _SignSheetState extends State<_SignSheet> {
   }
 
   void _sign() {
-    final loaded = _loaded;
-    if (loaded == null) return;
+    final PdfDigitalSignatureIdentity identity;
+    if (_cie) {
+      final page = widget.page;
+      identity = CieIdentity((job) async => page.mounted ? showCieSheet(page, job) : null);
+    } else if (_loaded case final loaded?) {
+      identity = loaded.identity;
+    } else {
+      return;
+    }
     Navigator.pop(
       context,
       SignOptions(
-        loaded.identity,
+        identity,
         reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
         location: _location.text.trim().isEmpty ? null : _location.text.trim(),
       ),
@@ -152,12 +175,35 @@ class _SignSheetState extends State<_SignSheet> {
               Text('Firma digitale', style: text.titleLarge),
               const SizedBox(height: 4),
               Text(
-                'Firma PAdES con il tuo certificato (.p12 / .pfx). '
-                'Il certificato resta solo in memoria e non viene salvato.',
+                'Firma PAdES con la carta d\'identità elettronica o con un certificato '
+                '.p12 / .pfx. PIN, password e certificato non vengono salvati.',
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
-              if (loaded == null) ...[
+              if (_cie)
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(Icons.contactless_outlined, color: scheme.primary),
+                    title: const Text('Carta d\'identità elettronica'),
+                    subtitle: const Text('Firma elettronica avanzata (FEA), con NFC e PIN'),
+                    trailing: TextButton(
+                      onPressed: () => setState(() => _cie = false),
+                      child: const Text('Cambia'),
+                    ),
+                  ),
+                )
+              else if (loaded == null) ...[
+                FilledButton.tonalIcon(
+                  onPressed: _busy || _nfc == NfcState.missing
+                      ? null
+                      : () => setState(() => _cie = true),
+                  icon: const Icon(Icons.contactless_outlined),
+                  label: Text(_nfc == NfcState.missing
+                      ? 'CIE: questo telefono non ha l\'NFC'
+                      : 'Carta d\'identità elettronica (CIE)'),
+                ),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _pick,
                   icon: const Icon(Icons.badge_outlined),
@@ -190,7 +236,7 @@ class _SignSheetState extends State<_SignSheet> {
                         : const Text('Apri certificato'),
                   ),
                 ],
-              ] else ...[
+              ] else
                 Card(
                   margin: EdgeInsets.zero,
                   child: ListTile(
@@ -215,6 +261,7 @@ class _SignSheetState extends State<_SignSheet> {
                     ),
                   ),
                 ),
+              if (_cie || loaded != null) ...[
                 const SizedBox(height: 12),
                 TextField(
                   controller: _reason,

@@ -69,13 +69,14 @@ class Ocr {
   /// l'inferenza va in un isolate dedicato.
   static Future<OcrResult> run(
     Uint8List pdf, {
+    String password = '',
     void Function(int page, int total)? onPage,
   }) async {
     final manager = PdfOcrModelManager();
     OnDeviceOcrEngine? engine;
     try {
       engine = await OnDeviceOcrEngine.fromDownloadedModel(manager, model);
-      final editor = PdfEditor(PdfDocument.open(pdf));
+      final editor = PdfEditor(PdfDocument.open(pdf, password: password));
       final total = editor.document.pageCount;
       var lines = 0;
       for (var i = 0; i < total; i++) {

@@ -46,9 +46,11 @@ COSA PUOI FARE
 • Scansionare documenti con la fotocamera
 • Creare PDF da foto, immagini o testo
 • Convertire Word (.docx) e TXT in PDF
-• Esportare PDF in Word, testo o immagini
+• Esportare PDF in Word con tabelle, elenchi e immagini, oppure in testo o immagini
 • Comprimere e ruotare i PDF
-• Firma digitale PAdES con il tuo certificato (.p12 / .pfx)
+• Firma digitale PAdES con la carta d'identità elettronica (CIE, via NFC) o con un certificato (.p12 / .pfx)
+• Aprire PDF protetti da password
+• Salvare sul file originale, con bozza automatica delle modifiche
 • OCR: rendere ricercabile il testo dei PDF scansionati
 • Salvare dove vuoi tu
 
@@ -87,7 +89,9 @@ WHAT YOU CAN DO
 • Convert Word (.docx) and TXT to PDF
 • Export PDF to Word, text or images
 • Compress and rotate PDFs
-• PAdES digital signatures with your certificate (.p12 / .pfx)
+• PAdES digital signatures with the Italian electronic ID card (CIE, over NFC) or a certificate (.p12 / .pfx)
+• Open password-protected PDFs
+• Save over the original file, with automatic drafts
 • OCR: make scanned PDFs searchable
 • Save wherever you want
 
@@ -120,12 +124,12 @@ No subscriptions, no locked features, no ads.
 | Funzionalità finanziarie | Nessuna |
 | Salute | Nessuna |
 
-## Grafica richiesta (da preparare)
+## Grafica richiesta
 
 | Elemento | Formato |
 |---|---|
-| Icona app | 512×512 PNG, 32 bit, max 1 MB |
-| Immagine in evidenza | 1024×500 PNG o JPG |
+| Icona app | pronta: `play-store/grafica/icona-512.png` |
+| Immagine in evidenza | pronta: `play-store/grafica/immagine-in-evidenza-1024x500.png` |
 | Screenshot telefono | almeno 2 (consigliati 4–8), 9:16, lato tra 320 e 3840 px |
 
 Gli screenshot li fai dall'app installata con l'APK: home, PDF aperto, annotazione, firma, gestione pagine.

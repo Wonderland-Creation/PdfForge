@@ -1,22 +1,38 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dart_pdf_editor/dart_pdf_editor.dart';
 import 'package:pdf_document/pdf_document.dart';
 import 'package:flutter/material.dart';
 
+import '../services/android.dart';
+import '../services/cie_identity.dart';
+import '../services/drafts.dart';
 import '../services/files.dart';
+import '../services/converters.dart' show unlockedCopy;
 import 'actions.dart';
 import 'common.dart';
 import 'sign_dialog.dart';
 
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key, required this.bytes, required this.name, this.signOnOpen = false});
+  const EditorPage({
+    super.key,
+    required this.file,
+    this.signOnOpen = false,
+    this.unsaved = false,
+    this.draftId,
+  });
 
-  final Uint8List bytes;
-  final String name;
+  final PickedFile file;
 
   /// Apre subito la firma digitale (dalla home, "Firma digitale").
   final bool signOnOpen;
+
+  /// Il documento non è ancora salvato da nessuna parte (o è una bozza).
+  final bool unsaved;
+
+  /// Bozza da cui si riprende.
+  final String? draftId;
 
   @override
   State<EditorPage> createState() => _EditorPageState();
@@ -24,19 +40,34 @@ class EditorPage extends StatefulWidget {
 
 enum _Menu { share, sign, ocr, word, text, images, compress, rotate }
 
-class _EditorPageState extends State<EditorPage> {
+class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   // Sessione di modifica gestita da noi: serve per firmare digitalmente
   // (la firma diventa una nuova revisione, annullabile).
-  late final PdfEditingController _session = PdfEditingController(widget.bytes);
-  late Uint8List _current = widget.bytes; // ultima versione con le modifiche
-  bool _dirty = false;
+  late final PdfEditingController _session =
+      PdfEditingController(widget.file.bytes, password: widget.file.password);
+  late Uint8List _current = widget.file.bytes; // ultima versione con le modifiche
+
+  // Il file su cui si salva: cambia con "Salva con nome".
+  late String _name = widget.file.name;
+  late String? _uri = widget.file.writable ? widget.file.uri : null;
+
+  late bool _dirty = widget.unsaved;
   bool _signing = false;
 
-  String get _base => baseNameOf(widget.name);
+  String get _base => baseNameOf(_name);
+  PickedFile get _file => PickedFile(_name, _current, password: widget.file.password);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final draft = widget.draftId;
+    if (draft != null) {
+      _draftId = draft;
+      Android.hold(draft).then((_) => Drafts.refresh());
+    } else if (widget.unsaved) {
+      _saveDraft();
+    }
     if (widget.signOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _digitallySign();
@@ -46,11 +77,88 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draftTimer?.cancel();
+    final draft = _draftId;
+    if (draft != null) Android.unhold(draft).then((_) => Drafts.refresh());
+    // Il permesso sul file serve ancora solo se resta una bozza da riprendere.
+    _draftWork.then((_) {
+      final uri = _draftUri;
+      if (_draftId == null && uri != null) Android.release(uri);
+    });
     _session.dispose();
     super.dispose();
   }
 
-  Future<bool> _save(Uint8List bytes, String fileName) async {
+  // Prima che Android possa chiudere l'app la bozza dev'essere aggiornata.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive && (_draftTimer?.isActive ?? false)) {
+      _draftTimer!.cancel();
+      _saveDraft();
+    }
+  }
+
+  // ---------------------------------------------------------------- bozza
+
+  String? _draftId;
+  // File di cui la bozza conserva il permesso.
+  late String? _draftUri = widget.draftId == null ? null : widget.file.uri;
+  Timer? _draftTimer;
+  Future<void> _draftWork = Future.value();
+
+  void _changed(Uint8List bytes) {
+    _current = bytes;
+    if (!_dirty) setState(() => _dirty = true);
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(seconds: 2), _saveDraft);
+  }
+
+  /// Copia le modifiche nella cartella privata dell'app. Le scritture vanno
+  /// una dopo l'altra.
+  void _saveDraft() {
+    if (!Android.available) return;
+    _draftWork = _draftWork.then((_) async {
+      if (!_dirty) return;
+      try {
+        final uri = _uri;
+        if (_draftId == null) {
+          final id = '${DateTime.now().microsecondsSinceEpoch}';
+          await Android.hold(id);
+          _draftId = id;
+        }
+        if (uri != null && uri != _draftUri) {
+          final old = _draftUri;
+          await Android.keep(uri);
+          _draftUri = uri;
+          if (old != null) await Android.release(old);
+        }
+        await Drafts.write(_draftId!, _current, name: _name, uri: uri);
+      } catch (e) {
+        debugPrint('Bozza non salvata: $e');
+      }
+    });
+  }
+
+  Future<void> _dropDraft() {
+    _draftTimer?.cancel();
+    return _draftWork = _draftWork.then((_) async {
+      final id = _draftId;
+      if (id == null) return;
+      try {
+        await Drafts.delete(id);
+        await Android.unhold(id);
+      } catch (e) {
+        debugPrint('Bozza non eliminata: $e');
+      }
+      _draftId = null;
+    });
+  }
+
+  // ------------------------------------------------------------ salvataggio
+
+  /// Salva una copia dove vuole l'utente, senza cambiare il documento aperto.
+  Future<bool> _export(Uint8List bytes, String fileName) async {
     try {
       final ok = await Files.save(bytes, fileName);
       if (ok && mounted) toast(context, 'Salvato: $fileName');
@@ -61,29 +169,71 @@ class _EditorPageState extends State<EditorPage> {
     }
   }
 
-  Future<void> _onSave(Uint8List bytes) async {
-    _current = bytes;
-    if (await _save(bytes, '$_base.pdf') && mounted) setState(() => _dirty = false);
+  Future<void> _saved(Uint8List bytes) async {
+    // Se nel frattempo il documento è cambiato, la bozza serve ancora.
+    if (!identical(bytes, _current) || !mounted) return;
+    setState(() => _dirty = false);
+    await _dropDraft();
   }
 
-  Future<void> _onSaveAs(Uint8List bytes) async {
+  /// Salva sul file aperto. Se non si può, chiede dove mettere una copia.
+  Future<void> _onSave(Uint8List bytes) async {
     _current = bytes;
-    if (await _save(bytes, '${_base}_modificato.pdf') && mounted) {
-      setState(() => _dirty = false);
+    final uri = _uri;
+    if (uri == null) return _onSaveNew(bytes, '$_base.pdf');
+    try {
+      await Android.write(uri, bytes);
+      if (mounted) toast(context, 'Salvato in «$_name»');
+      await _saved(bytes);
+    } catch (e) {
+      if (!mounted) return;
+      final copy = await confirm(context, 'Salvataggio non riuscito',
+          'Non riesco a scrivere su «$_name» (${describeError(e)}). Vuoi salvare una copia?',
+          'Salva una copia');
+      if (copy) await _onSaveNew(bytes, '$_base.pdf');
+    }
+  }
+
+  Future<void> _onSaveAs(Uint8List bytes) => _onSaveNew(bytes, '${_base}_modificato.pdf');
+
+  /// Salva in un file nuovo, che diventa il documento aperto. True se salvato.
+  Future<bool> _onSaveNew(Uint8List bytes, String fileName) async {
+    _current = bytes;
+    if (!Android.available) {
+      final ok = await _export(bytes, fileName);
+      if (ok) await _saved(bytes);
+      return ok;
+    }
+    try {
+      final file = await Android.createPdf(bytes, fileName);
+      if (file == null || !mounted) return false;
+      setState(() {
+        _name = file.name;
+        _uri = file.uri;
+      });
+      toast(context, 'Salvato: ${file.name}');
+      await _saved(bytes);
+      return true;
+    } catch (e) {
+      if (mounted) toast(context, 'Errore nel salvataggio: ${describeError(e)}');
+      return false;
     }
   }
 
   Future<void> _onSplit(List<Uint8List> parts) async {
     var saved = 0;
     for (var i = 0; i < parts.length; i++) {
-      if (await _save(parts[i], '${_base}_parte${i + 1}.pdf')) saved++;
+      if (await _export(parts[i], '${_base}_parte${i + 1}.pdf')) saved++;
     }
     if (mounted) toast(context, 'Salvate $saved di ${parts.length} parti');
   }
 
   Future<Uint8List?> _pickPdfToInsert() async {
     try {
-      return (await Files.pickOne(['pdf']))?.bytes;
+      final f = await Files.pickPdf();
+      if (f == null || !mounted) return null;
+      final open = await unlockPdf(context, f);
+      return open == null ? null : unlockedCopy(open.bytes, open.password);
     } catch (e) {
       if (mounted) toast(context, 'Impossibile leggere il file: ${describeError(e)}');
       return null;
@@ -119,13 +269,11 @@ class _EditorPageState extends State<EditorPage> {
         appearance: italianAppearance(page, pageRect ?? _defaultBox(page)),
       );
       if (!ok || !mounted) return;
-      _current = _session.bytes;
-      setState(() => _dirty = true);
+      _changed(_session.bytes);
       // Il PDF firmato va salvato subito, con un nome che lo distingue.
-      if (await _save(_current, '${_base}_firmato.pdf') && mounted) {
-        setState(() => _dirty = false);
-        _warnAfterSigning();
-      }
+      if (await _onSaveNew(_current, '${_base}_firmato.pdf') && mounted) _warnAfterSigning();
+    } on CieCancelled {
+      // l'utente ha rinunciato: il documento resta com'era
     } on FormatException catch (e) {
       if (mounted) toast(context, 'Firma non riuscita: ${e.message}');
     } catch (e) {
@@ -148,8 +296,7 @@ class _EditorPageState extends State<EditorPage> {
           onPressed: () {
             if (!_session.canUndo) return;
             _session.undo();
-            _current = _session.bytes;
-            setState(() => _dirty = true);
+            _changed(_session.bytes);
           },
         ),
       ));
@@ -158,7 +305,6 @@ class _EditorPageState extends State<EditorPage> {
   // ---------------------------------------------------------------- menu
 
   Future<void> _menu(_Menu m) async {
-    final name = widget.name;
     switch (m) {
       case _Menu.share:
         try {
@@ -169,17 +315,17 @@ class _EditorPageState extends State<EditorPage> {
       case _Menu.sign:
         await _digitallySign();
       case _Menu.ocr:
-        await ocrFlow(context, pdf: _current, name: name);
+        await ocrFlow(context, file: _file);
       case _Menu.word:
-        await pdfToWord(context, pdf: _current, name: name);
+        await pdfToWord(context, file: _file);
       case _Menu.text:
-        await pdfToText(context, pdf: _current, name: name);
+        await pdfToText(context, file: _file);
       case _Menu.images:
-        await pdfToImagesFlow(context, pdf: _current, name: name);
+        await pdfToImagesFlow(context, file: _file);
       case _Menu.compress:
-        await compressFlow(context, pdf: _current, name: name);
+        await compressFlow(context, file: _file);
       case _Menu.rotate:
-        await rotateFlow(context, pdf: _current, name: name);
+        await rotateFlow(context, file: _file);
     }
   }
 
@@ -200,6 +346,8 @@ class _EditorPageState extends State<EditorPage> {
         ),
       );
       if (discard != true) return;
+      _dirty = false;
+      await _dropDraft();
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -223,7 +371,7 @@ class _EditorPageState extends State<EditorPage> {
             tooltip: 'Chiudi PDF',
             onPressed: _close,
           ),
-          title: Text(_dirty ? '• ${widget.name}' : widget.name, overflow: TextOverflow.ellipsis),
+          title: Text(_dirty ? '• $_name' : _name, overflow: TextOverflow.ellipsis),
           actions: [
             if (_signing)
               const Padding(
@@ -251,14 +399,11 @@ class _EditorPageState extends State<EditorPage> {
         ),
         body: PdfEditorView(
           controller: _session,
-          documentId: '${widget.name}#${widget.bytes.length}',
-          onDocumentChanged: (bytes) {
-            _current = bytes;
-            if (!_dirty) setState(() => _dirty = true);
-          },
+          documentId: '${widget.file.name}#${widget.file.bytes.length}',
+          onDocumentChanged: _changed,
           onSave: _onSave,
           onSaveAs: _onSaveAs,
-          onExportPages: (bytes) => _save(bytes, '${_base}_estratto.pdf'),
+          onExportPages: (bytes) => _export(bytes, '${_base}_estratto.pdf'),
           onSplitPages: _onSplit,
           onPickPdfToInsert: _pickPdfToInsert,
           // Attiva lo strumento "riquadro firma": si disegna il riquadro sulla

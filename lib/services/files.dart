@@ -3,14 +3,25 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'android.dart';
+
 class PickedFile {
-  const PickedFile(this.name, this.bytes);
+  const PickedFile(this.name, this.bytes, {this.uri, this.writable = false, this.password = ''});
   final String name;
   final Uint8List bytes;
+
+  /// Indirizzo Android del file e se ci si può salvare sopra.
+  final String? uri;
+  final bool writable;
+
+  /// Password con cui si apre il PDF, vuota se non è protetto.
+  final String password;
+
+  PickedFile withPassword(String password) =>
+      PickedFile(name, bytes, uri: uri, writable: writable, password: password);
 
   String get extension {
     final i = name.lastIndexOf('.');
@@ -50,6 +61,10 @@ class Files {
     if (f == null) return null;
     return PickedFile(f.name, await f.readAsBytes());
   }
+
+  /// Un PDF, con il permesso di salvarci sopra quando Android lo consente.
+  static Future<PickedFile?> pickPdf() =>
+      Android.available ? Android.openPdf() : pickOne(['pdf']);
 
   /// Uno o più file. Lista vuota se annullato.
   static Future<List<PickedFile>> pickMany(List<String> extensions) async {

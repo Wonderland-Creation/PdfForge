@@ -2,7 +2,9 @@
 """Configura la cartella android/ generata da `flutter create` per il Play Store.
 
 - firma release con la chiave di upload letta da android/key.properties
-- nome visibile dell'app "PDFForge"
+- nome visibile e icona dell'app
+- "Apri con", app predefinita per i PDF, NFC per la CIE
+- codice Kotlin di tool/android
 
 Fallisce in modo esplicito se il template di Flutter cambia, invece di
 produrre in silenzio un build firmato con la chiave debug.
@@ -10,6 +12,7 @@ produrre in silenzio un build firmato con la chiave debug.
 import os
 import pathlib
 import re
+import shutil
 import sys
 
 APP_LABEL = "PDFForge"
@@ -56,47 +59,101 @@ if os.environ.get("SKIP_SIGNING") != "1":
         sys.exit("signingConfig debug non trovato nel blocco release")
     gradle.write_text(src)
 
-if manifest.exists():
-    m = manifest.read_text()
-    m = re.sub(r'android:label="[^"]*"', f'android:label="{APP_LABEL}"', m, count=1)
-    # Internet serve solo per scaricare una volta il modello OCR, su richiesta
-    # dell'utente. Nessun documento viene inviato.
-    if "android.permission.INTERNET" not in m:
-        m = m.replace(
-            "<application",
-            '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
-            1,
-        )
-    # "Apri con" / "Condividi" da file manager, WhatsApp, Gmail, Drive...:
-    # senza questi intent-filter Android non propone mai PDFForge.
-    if "android.intent.action.VIEW" not in m:
-        filters = """
+# --------------------------------------------------------------- manifest
+
+# Tipi con cui le altre app annunciano un PDF.
+PDF_TYPES = """
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="application/x-pdf"/>"""
+
+# Alcuni gestori file danno un tipo generico: vale solo se il nome finisce in
+# .pdf. pathPattern si ferma al primo punto, quindi serve una riga per punto.
+PDF_NAMES = "".join(
+    f"""
+                <data android:pathPattern=".*{chr(92) * 2}.{ext}"/>
+                <data android:pathPattern=".*{chr(92) * 2}..*{chr(92) * 2}.{ext}"/>
+                <data android:pathPattern=".*{chr(92) * 2}..*{chr(92) * 2}..*{chr(92) * 2}.{ext}"/>"""
+    for ext in ("pdf", "PDF")
+)
+
+SCHEMES = """
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>"""
+
+FILTERS = f"""
+            <!-- "Apri con" e app predefinita per i PDF -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <action android:name="android.intent.action.EDIT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>{SCHEMES}{PDF_TYPES}
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="content"/>
-                <data android:mimeType="application/pdf"/>
+                <category android:name="android.intent.category.BROWSABLE"/>{SCHEMES}
+                <data android:host="*"/>
+                <data android:mimeType="application/octet-stream"/>{PDF_NAMES}
             </intent-filter>
+            <!-- "Condividi": un PDF si apre, più PDF si uniscono -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="application/pdf"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>{PDF_TYPES}
             </intent-filter>
         </activity>"""
-        if "</activity>" not in m:
-            sys.exit("</activity> non trovato in AndroidManifest.xml")
-        # la prima </activity> è MainActivity nel template di flutter create
-        m = re.sub(r"[ \t]*</activity>", filters.lstrip("\n"), m, count=1)
+
+PROVIDER = """
+        <!-- Solo un PDF di prova, per la scelta dell'app predefinita -->
+        <provider
+            android:name=".SampleProvider"
+            android:authorities="${applicationId}.sample"
+            android:exported="false"
+            android:grantUriPermissions="true"/>
+    </application>"""
+
+BEFORE_APPLICATION = """<!-- Internet serve solo per scaricare una volta il modello OCR, su
+         richiesta dell'utente. Nessun documento viene inviato. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Firma con la carta d'identità elettronica -->
+    <uses-permission android:name="android.permission.NFC"/>
+    <uses-feature android:name="android.hardware.nfc" android:required="false"/>
+    <application"""
+
+QUERY = """<queries>
+        <!-- Per sapere quale app apre oggi i PDF -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="content" android:mimeType="application/pdf"/>
+        </intent>"""
+
+m = manifest.read_text()
+if "SampleProvider" not in m:
+    for anchor in ("<application", "</activity>", "</application>"):
+        if anchor not in m:
+            sys.exit(f"{anchor} non trovato in AndroidManifest.xml")
+    m = re.sub(r'android:label="[^"]*"', f'android:label="{APP_LABEL}"', m, count=1)
+    m = m.replace("<application", BEFORE_APPLICATION, 1)
+    if "<queries>" in m:
+        m = m.replace("<queries>", QUERY, 1)
+    else:
+        m = m.replace("</manifest>", f"    {QUERY}\n    </queries>\n</manifest>", 1)
+    # la prima </activity> è MainActivity nel template di flutter create
+    m = re.sub(r"[ \t]*</activity>", lambda _: FILTERS.lstrip("\n"), m, count=1)
+    m = re.sub(r"[ \t]*</application>", lambda _: PROVIDER.lstrip("\n"), m, count=1)
     manifest.write_text(m)
 
-# MainActivity che legge il PDF ricevuto e lo passa a Flutter (canale pdfforge/incoming)
-activity_src = pathlib.Path(__file__).parent / "android" / "MainActivity.kt"
+# ------------------------------------------------------- codice e icona
+
+here = pathlib.Path(__file__).parent / "android"
 activities = list(pathlib.Path("android/app/src/main").rglob("MainActivity.kt"))
 if len(activities) != 1:
     sys.exit(f"MainActivity.kt atteso 1, trovati {len(activities)}")
-activities[0].write_text(activity_src.read_text())
-print("intent-filter PDF + MainActivity:", activities[0])
+for source in here.glob("*.kt"):
+    shutil.copy(source, activities[0].parent / source.name)
+res = pathlib.Path("android/app/src/main/res")
+shutil.copytree(here / "res", res, dirs_exist_ok=True)
+print("manifest, codice Kotlin e icona:", activities[0].parent)
 
 # R8 non deve eliminare le classi Java di ONNX Runtime usate via JNI dall'OCR.
 proguard = pathlib.Path("android/app/proguard-rules.pro")

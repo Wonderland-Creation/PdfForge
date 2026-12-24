@@ -19,10 +19,11 @@ class RenderedImages {
 Future<RenderedImages> pdfToImages(
   Uint8List pdf,
   String baseName, {
+  String password = '',
   double dpi = 150,
   void Function(int done, int total)? onProgress,
 }) async {
-  final doc = PdfDocument.open(pdf);
+  final doc = PdfDocument.open(pdf, password: password);
   final total = doc.pageCount;
   final pages = <Uint8List>[];
   for (var i = 0; i < total; i++) {

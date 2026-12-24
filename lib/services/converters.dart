@@ -94,6 +94,12 @@ Uint8List unlockedCopy(Uint8List pdf, String password) {
   return editor.save();
 }
 
+int pdfPageCount(Uint8List pdf, String password) =>
+    PdfDocument.open(pdf, password: password).pageCount;
+
+bool isSignedPdf(Uint8List pdf, String password) =>
+    PdfSignature.of(PdfDocument.open(pdf, password: password)).isNotEmpty;
+
 /// Ruota tutte le pagine di [degrees] (multiplo di 90).
 Uint8List rotateAllPages(Uint8List pdf, String password, int degrees) {
   final doc = PdfDocument.open(pdf, password: password);

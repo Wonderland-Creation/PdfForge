@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../services/converters.dart';
 import '../services/doc_model.dart';
+import '../services/docx.dart';
 import '../services/files.dart';
 import '../services/ocr.dart';
 import '../services/pdf_writer.dart';
@@ -20,9 +21,14 @@ String baseNameOf(String name) {
   return i <= 0 ? name : name.substring(0, i);
 }
 
-Future<PickedFile?> _pickPdf(BuildContext context) async {
+/// Il PDF su cui lavorare: quello già aperto nell'editor oppure uno scelto
+/// ora dal telefono, con la password se serve.
+Future<PickedFile?> _source(BuildContext context, PickedFile? open) async {
+  if (open != null) return open;
   try {
-    return await Files.pickOne(['pdf']);
+    final f = await Files.pickPdf();
+    if (f == null || !context.mounted) return null;
+    return await unlockPdf(context, f);
   } catch (e) {
     if (context.mounted) toast(context, 'Impossibile aprire il file: ${describeError(e)}');
     return null;
@@ -32,19 +38,21 @@ Future<PickedFile?> _pickPdf(BuildContext context) async {
 // ------------------------------------------------------------------ apertura
 
 Future<void> openPdfFromDevice(BuildContext context) async {
-  final f = await _pickPdf(context);
-  if (f != null && context.mounted) openEditor(context, f.bytes, f.name);
+  final f = await _source(context, null);
+  if (f != null && context.mounted) await openEditor(context, f);
 }
 
 /// Sceglie un PDF e lo apre direttamente sulla firma digitale.
 Future<void> signPdfFromDevice(BuildContext context) async {
-  final f = await _pickPdf(context);
-  if (f != null && context.mounted) openEditor(context, f.bytes, f.name, sign: true);
+  final f = await _source(context, null);
+  if (f != null && context.mounted) await openEditor(context, f, sign: true);
 }
 
 Future<void> newBlankPdf(BuildContext context) async {
   final bytes = await runTask(context, 'Creo il PDF…', (_) => compute(_blank, null));
-  if (bytes != null && context.mounted) openEditor(context, bytes, 'Nuovo documento.pdf');
+  if (bytes != null && context.mounted) {
+    await openEditor(context, PickedFile('Nuovo documento.pdf', bytes));
+  }
 }
 
 // ------------------------------------------------------------------ → PDF
@@ -59,10 +67,12 @@ Future<void> officeToPdf(BuildContext context) async {
   if (f == null || !context.mounted) return;
   final file = f;
   final pdf = await runTask(context, 'Converto ${file.name}…', (_) async {
-    final bytes = file.bytes;
-    final blocks = file.extension == 'docx'
-        ? await compute(parseDocx, bytes)
-        : await compute(parseTxt, bytes);
+    if (file.extension == 'docx') {
+      final layout = await compute(parseDocx, file.bytes);
+      if (layout.blocks.isEmpty) throw const FormatException('Il documento è vuoto');
+      return layoutToPdf(layout, title: file.baseName);
+    }
+    final blocks = await compute(parseTxt, file.bytes);
     if (blocks.isEmpty) throw const FormatException('Il documento è vuoto');
     return blocksToPdf(blocks);
   });
@@ -107,70 +117,78 @@ String _safeName(String s) {
 
 // ------------------------------------------------------------------ PDF →
 
-/// Se [pdf] è null fa scegliere un PDF dal telefono.
-Future<void> pdfToWord(BuildContext context, {Uint8List? pdf, String? name}) =>
-    _pdfToTextual(context, pdf: pdf, name: name, word: true);
+/// Se [file] è null fa scegliere un PDF dal telefono.
+Future<void> pdfToWord(BuildContext context, {PickedFile? file}) =>
+    _pdfToTextual(context, file, word: true);
 
-Future<void> pdfToText(BuildContext context, {Uint8List? pdf, String? name}) =>
-    _pdfToTextual(context, pdf: pdf, name: name, word: false);
+Future<void> pdfToText(BuildContext context, {PickedFile? file}) =>
+    _pdfToTextual(context, file, word: false);
 
-Future<void> _pdfToTextual(BuildContext context,
-    {Uint8List? pdf, String? name, required bool word}) async {
-  var bytes = pdf;
-  var fileName = name ?? 'documento.pdf';
-  if (bytes == null) {
-    final f = await _pickPdf(context);
-    if (f == null) return;
-    bytes = f.bytes;
-    fileName = f.name;
-  }
+Future<void> _pdfToTextual(BuildContext context, PickedFile? open, {required bool word}) async {
+  final f = await _source(context, open);
+  if (f == null || !context.mounted) return;
+  var source = f.bytes;
+
+  // Pagine scansionate: senza OCR in Word restano immagini e nel testo mancano.
+  final scans = await compute(_scans, (f.bytes, f.password));
   if (!context.mounted) return;
-  var source = bytes;
-  final base = baseNameOf(fileName);
-
-  // PDF scansionato (solo immagini): propone l'OCR prima di convertire.
-  final hasText = await compute(_hasText, source);
-  if (!hasText) {
-    if (!context.mounted) return;
-    final go = await _confirm(
-      context,
-      'PDF scansionato',
-      'Questo PDF contiene solo immagini, senza testo. Vuoi riconoscere il testo '
-          'con l\'OCR e poi convertirlo?',
-      'Riconosci e converti',
+  if (scans.pages.isNotEmpty) {
+    final all = scans.pages.length == scans.total;
+    final which = all
+        ? 'Questo PDF è una scansione, senza testo.'
+        : scans.pages.length == 1
+            ? 'La pagina ${scans.pages.first + 1} è una scansione, senza testo.'
+            : 'Le pagine ${_ranges(scans.pages)} sono scansioni, senza testo.';
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Riconoscere il testo?'),
+        content: Text('$which Con l\'OCR il testo viene letto e convertito; senza OCR '
+            '${word ? 'in Word restano come immagini' : 'quelle pagine vengono saltate'}.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          if (word || !all)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false), child: const Text('Senza OCR')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Usa l\'OCR')),
+        ],
+      ),
     );
-    if (go != true || !context.mounted) return;
-    final ocr = await _ocrBytes(context, source);
-    if (ocr == null || !context.mounted) return;
-    source = ocr.bytes;
+    if (choice == null || !context.mounted) return;
+    if (choice) {
+      final ocr = await _ocrBytes(context, f);
+      if (ocr == null || !context.mounted) return;
+      source = ocr.bytes;
+    }
   }
-  if (!context.mounted) return;
   final input = source;
   final out = await runTask(context, word ? 'Converto in Word…' : 'Estraggo il testo…',
-      (_) => compute(_pdfTextual, (input, base, word)));
+      (_) => compute(_pdfTextual, (input, f.password, f.baseName, word)));
   if (out != null && context.mounted) {
-    await showResult(context,
-        bytes: out,
-        fileName: word ? '$base.docx' : '$base.txt',
-        detail: word
-            ? '${formatSize(out.length)} · solo testo, impaginazione non conservata'
-            : formatSize(out.length));
+    await showResult(context, bytes: out, fileName: word ? '${f.baseName}.docx' : '${f.baseName}.txt');
   }
 }
 
-Future<void> pdfToImagesFlow(BuildContext context, {Uint8List? pdf, String? name}) async {
-  var bytes = pdf;
-  var fileName = name ?? 'documento.pdf';
-  if (bytes == null) {
-    final f = await _pickPdf(context);
-    if (f == null) return;
-    bytes = f.bytes;
-    fileName = f.name;
+/// [0, 1, 2, 5] → "1-3, 6".
+String _ranges(List<int> pages) {
+  final out = <String>[];
+  for (var i = 0; i < pages.length;) {
+    var j = i;
+    while (j + 1 < pages.length && pages[j + 1] == pages[j] + 1) {
+      j++;
+    }
+    out.add(j == i ? '${pages[i] + 1}' : '${pages[i] + 1}-${pages[j] + 1}');
+    i = j + 1;
   }
-  if (!context.mounted) return;
-  final source = bytes;
+  return out.join(', ');
+}
+
+Future<void> pdfToImagesFlow(BuildContext context, {PickedFile? file}) async {
+  final f = await _source(context, file);
+  if (f == null || !context.mounted) return;
   final result = await runTask(context, 'Preparo le immagini…', (setLabel) {
-    return pdfToImages(source, baseNameOf(fileName),
+    return pdfToImages(f.bytes, f.baseName,
+        password: f.password,
         onProgress: (done, total) => setLabel('Pagina ${done < total ? done + 1 : total} di $total…'));
   });
   if (result != null && context.mounted) {
@@ -184,14 +202,19 @@ Future<void> pdfToImagesFlow(BuildContext context, {Uint8List? pdf, String? name
 
 // ------------------------------------------------------------------ strumenti
 
-Future<void> compressFlow(BuildContext context, {Uint8List? pdf, String? name}) async {
-  var bytes = pdf;
-  var fileName = name ?? 'documento.pdf';
-  if (bytes == null) {
-    final f = await _pickPdf(context);
-    if (f == null) return;
-    bytes = f.bytes;
-    fileName = f.name;
+Future<void> compressFlow(BuildContext context, {PickedFile? file}) async {
+  final f = await _source(context, file);
+  if (f == null || !context.mounted) return;
+  if (await compute(_isSigned, (f.bytes, f.password))) {
+    if (!context.mounted ||
+        !await confirm(
+            context,
+            'PDF firmato digitalmente',
+            'Comprimere riscrive tutto il file: nella copia compressa la firma digitale non sarà '
+                'più valida. L\'originale non viene toccato.',
+            'Comprimi lo stesso')) {
+      return;
+    }
   }
   if (!context.mounted) return;
   final level = await showDialog<int>(
@@ -206,17 +229,17 @@ Future<void> compressFlow(BuildContext context, {Uint8List? pdf, String? name}) 
     ),
   );
   if (level == null || !context.mounted) return;
-  final source = bytes;
   final out = await runTask(
-      context, 'Comprimo…', (_) => compute(_compress, (source, level)));
+      context, 'Comprimo…', (_) => compute(_compress, (f.bytes, f.password, level)));
   if (out != null && context.mounted) {
     final saved = out.before == 0 ? 0 : ((out.before - out.after) * 100 / out.before).round();
+    final size = saved <= 0
+        ? 'Già ottimizzato: nessuna riduzione possibile'
+        : '${formatSize(out.before)} → ${formatSize(out.after)} (−$saved%)';
     await showResult(context,
         bytes: out.bytes,
-        fileName: '${baseNameOf(fileName)}_compresso.pdf',
-        detail: saved <= 0
-            ? 'Già ottimizzato: nessuna riduzione possibile'
-            : '${formatSize(out.before)} → ${formatSize(out.after)} (−$saved%)');
+        fileName: '${f.baseName}_compresso.pdf',
+        detail: out.unlocked ? '$size · copia senza password' : size);
   }
 }
 
@@ -229,16 +252,9 @@ Widget _option(BuildContext ctx, int value, String title, String subtitle) => Si
       ),
     );
 
-Future<void> rotateFlow(BuildContext context, {Uint8List? pdf, String? name}) async {
-  var bytes = pdf;
-  var fileName = name ?? 'documento.pdf';
-  if (bytes == null) {
-    final f = await _pickPdf(context);
-    if (f == null) return;
-    bytes = f.bytes;
-    fileName = f.name;
-  }
-  if (!context.mounted) return;
+Future<void> rotateFlow(BuildContext context, {PickedFile? file}) async {
+  final f = await _source(context, file);
+  if (f == null || !context.mounted) return;
   final degrees = await showDialog<int>(
     context: context,
     builder: (ctx) => SimpleDialog(
@@ -251,28 +267,15 @@ Future<void> rotateFlow(BuildContext context, {Uint8List? pdf, String? name}) as
     ),
   );
   if (degrees == null || !context.mounted) return;
-  final source = bytes;
   final out = await runTask(
-      context, 'Ruoto le pagine…', (_) => compute(_rotate, (source, degrees)));
+      context, 'Ruoto le pagine…', (_) => compute(_rotate, (f.bytes, f.password, degrees)));
   if (out != null && context.mounted) {
-    await showResult(context, bytes: out, fileName: '${baseNameOf(fileName)}_ruotato.pdf');
+    await showResult(context,
+        bytes: out, fileName: '${f.baseName}_ruotato.pdf', password: f.password);
   }
 }
 
 // ------------------------------------------------------------------ OCR
-
-Future<bool?> _confirm(BuildContext context, String title, String body, String ok) =>
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
-        ],
-      ),
-    );
 
 /// Si assicura che il modello OCR sia sul telefono, chiedendo il permesso di
 /// scaricarlo la prima volta. True se è pronto.
@@ -283,7 +286,7 @@ Future<bool> ensureOcrModel(BuildContext context) async {
   }
   if (await Ocr.isReady()) return true;
   if (!context.mounted) return false;
-  final go = await _confirm(
+  final go = await confirm(
     context,
     'Scaricare il modello OCR?',
     'Per riconoscere il testo serve scaricare una sola volta il modello OCR '
@@ -292,7 +295,7 @@ Future<bool> ensureOcrModel(BuildContext context) async {
         'non viene inviato nulla.',
     'Scarica',
   );
-  if (go != true || !context.mounted) return false;
+  if (!go || !context.mounted) return false;
   final ok = await runTask(context, 'Scarico il modello OCR…', (setLabel) async {
     await Ocr.download(
       onProgress: (pct) =>
@@ -303,27 +306,21 @@ Future<bool> ensureOcrModel(BuildContext context) async {
   return ok == true;
 }
 
-/// OCR su [pdf] con avanzamento. Null se annullato o fallito.
-Future<OcrResult?> _ocrBytes(BuildContext context, Uint8List pdf) async {
+/// OCR su [file] con avanzamento. Null se annullato o fallito.
+Future<OcrResult?> _ocrBytes(BuildContext context, PickedFile file) async {
   if (!await ensureOcrModel(context) || !context.mounted) return null;
   return runTask(context, 'Riconosco il testo…', (setLabel) {
-    return Ocr.run(pdf,
+    return Ocr.run(file.bytes,
+        password: file.password,
         onPage: (i, n) => setLabel(i < n ? 'Riconosco il testo… pagina ${i + 1} di $n' : 'Salvo…'));
   });
 }
 
-/// Rende ricercabile un PDF scansionato. Se [pdf] è null lo fa scegliere.
-Future<void> ocrFlow(BuildContext context, {Uint8List? pdf, String? name}) async {
-  var bytes = pdf;
-  var fileName = name ?? 'documento.pdf';
-  if (bytes == null) {
-    final f = await _pickPdf(context);
-    if (f == null) return;
-    bytes = f.bytes;
-    fileName = f.name;
-  }
-  if (!context.mounted) return;
-  final result = await _ocrBytes(context, bytes);
+/// Rende ricercabile un PDF scansionato. Se [file] è null lo fa scegliere.
+Future<void> ocrFlow(BuildContext context, {PickedFile? file}) async {
+  final f = await _source(context, file);
+  if (f == null || !context.mounted) return;
+  final result = await _ocrBytes(context, f);
   if (result == null || !context.mounted) return;
   if (result.lines == 0) {
     toast(context, 'Nessun testo nuovo da riconoscere: il PDF è già ricercabile o non contiene scritte');
@@ -331,7 +328,8 @@ Future<void> ocrFlow(BuildContext context, {Uint8List? pdf, String? name}) async
   }
   await showResult(context,
       bytes: result.bytes,
-      fileName: '${baseNameOf(fileName)}_ocr.pdf',
+      fileName: '${f.baseName}_ocr.pdf',
+      password: f.password,
       detail: '${result.lines} righe riconosciute · ${formatSize(result.bytes.length)}');
 }
 
@@ -341,23 +339,25 @@ Future<void> ocrFlow(BuildContext context, {Uint8List? pdf, String? name}) async
 
 Uint8List _blank(void _) => blankPdf();
 
-bool _hasText(Uint8List pdf) => extractPdfText(pdf).any((p) => p.trim().isNotEmpty);
+({List<int> pages, int total}) _scans((Uint8List, String) a) =>
+    (pages: pagesWithoutText(a.$1, a.$2), total: pdfPageCount(a.$1, a.$2));
 
-Uint8List _docx((List<DocBlock>, String) a) => buildDocx(a.$1, title: a.$2);
+bool _isSigned((Uint8List, String) a) => isSignedPdf(a.$1, a.$2);
 
-Uint8List _pdfTextual((Uint8List, String, bool) a) {
-  final (source, base, word) = a;
-  final pages = extractPdfText(source);
-  if (pages.every((p) => p.trim().isEmpty)) {
-    throw const FormatException(
-        'Il PDF non contiene testo selezionabile (probabilmente è una scansione)');
+Uint8List _docx((List<DocBlock>, String) a) => buildDocx(DocLayout(a.$1), title: a.$2);
+
+Uint8List _pdfTextual((Uint8List, String, String, bool) a) {
+  final (source, password, base, word) = a;
+  final layout = pdfLayout(source, password, images: word);
+  if (layout.blocks.every((b) => b.isEmpty || b.kind == DocBlockKind.pageBreak)) {
+    throw const FormatException('Nel PDF non c\'è nulla da convertire');
   }
-  final blocks = pdfTextToBlocks(pages);
   return word
-      ? buildDocx(blocks, title: base)
-      : Uint8List.fromList(utf8.encode(blocksToText(blocks)));
+      ? buildDocx(layout, title: base)
+      : Uint8List.fromList(utf8.encode(blocksToText(layout.blocks)));
 }
 
-CompressOutcome _compress((Uint8List, int) a) => compressPdf(a.$1, a.$2);
+CompressOutcome _compress((Uint8List, String, int) a) =>
+    compressPdf(a.$1, a.$2, a.$3, dropSignatures: true);
 
-Uint8List _rotate((Uint8List, int) a) => rotateAllPages(a.$1, a.$2);
+Uint8List _rotate((Uint8List, String, int) a) => rotateAllPages(a.$1, a.$2, a.$3);

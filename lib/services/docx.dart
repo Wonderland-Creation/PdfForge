@@ -37,6 +37,9 @@ Iterable<XmlElement> _children(XmlElement e, String local) =>
 Iterable<XmlElement> _desc(XmlElement e, String local) =>
     e.descendantElements.where((d) => d.name.local == local);
 
+/// Numero o pallino scritto come testo in testa al paragrafo.
+final _typedMarker = RegExp(r'^\s*([•◦▪–\-]|\(?(?:\d{1,3}|[a-zA-Z]|[ivxIVX]{1,5})[.)])\t');
+
 /// Proprietà che un run o uno stile può impostare; null = non detto.
 class _Props {
   bool? bold, italic, underline, strike, hidden;
@@ -428,10 +431,17 @@ class _DocxReader {
       if (runs.isEmpty) return;
       final list = marker != null && first;
       if (head != null && list) runs = [runs.first.withText('$marker '), ...runs];
+      // Elenchi scritti a mano, con il numero nel testo seguito da un tab
+      // (così li scrive anche buildDocx, per conservare i numeri originali).
+      final typed = head == null && !list && first ? _typedMarker.firstMatch(runs.first.text) : null;
+      if (typed != null) {
+        final rest = runs.first.text.substring(typed.end);
+        runs = [if (rest.isNotEmpty) runs.first.withText(rest), ...runs.skip(1)];
+      }
       out.add(DocBlock(
-        head ?? (list ? DocBlockKind.listItem : DocBlockKind.paragraph),
+        head ?? (list || typed != null ? DocBlockKind.listItem : DocBlockKind.paragraph),
         runs: runs,
-        marker: list && head == null ? marker : null,
+        marker: typed?[1] ?? (list && head == null ? marker : null),
         level: marker == null ? 0 : level,
         align: align,
       ));

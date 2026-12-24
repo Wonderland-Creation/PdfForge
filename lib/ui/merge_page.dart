@@ -9,7 +9,10 @@ import 'common.dart';
 
 /// Unisce più PDF nell'ordine scelto.
 class MergePage extends StatefulWidget {
-  const MergePage({super.key});
+  const MergePage({super.key, this.files = const []});
+
+  /// PDF già ricevuti da un'altra app con "Condividi".
+  final List<PickedFile> files;
 
   @override
   State<MergePage> createState() => _MergePageState();
@@ -27,25 +30,41 @@ class _MergePageState extends State<MergePage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _add());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => widget.files.isEmpty ? _add() : _addAll(widget.files));
   }
 
   Future<void> _add() async {
     try {
       final files = await Files.pickMany(['pdf']);
-      if (files.isNotEmpty && mounted) {
-        setState(() => _items.addAll(files.map(_Item.new)));
-      }
+      await _addAll(files);
     } catch (e) {
       if (mounted) toast(context, 'Impossibile leggere i file: ${describeError(e)}');
     }
   }
 
+  Future<void> _addAll(List<PickedFile> files) async {
+    for (final f in files) {
+      if (!mounted) return;
+      final open = await unlockPdf(context, f);
+      if (open != null && mounted) setState(() => _items.add(_Item(open)));
+    }
+  }
+
   Future<void> _merge() async {
     final pdfs = [for (final i in _items) i.file.bytes];
-    final out = await runTask(context, 'Unisco ${pdfs.length} PDF…', (_) => compute(_mergeAll, pdfs));
+    final passwords = [for (final i in _items) i.file.password];
+    final out = await runTask(
+        context, 'Unisco ${pdfs.length} PDF…', (_) => compute(_mergeAll, (pdfs, passwords)));
     if (out != null && mounted) {
-      await showResult(context, bytes: out, fileName: '${_items.first.file.baseName}_unito.pdf');
+      final first = _items.first.file;
+      await showResult(context,
+          bytes: out,
+          fileName: '${first.baseName}_unito.pdf',
+          password: first.password,
+          detail: first.password.isEmpty
+              ? null
+              : '${formatSize(out.length)} · protetto con la password del primo PDF');
     }
   }
 
@@ -112,4 +131,4 @@ class _MergePageState extends State<MergePage> {
   }
 }
 
-Uint8List _mergeAll(List<Uint8List> pdfs) => mergePdfs(pdfs);
+Uint8List _mergeAll((List<Uint8List>, List<String>) a) => mergePdfs(a.$1, a.$2);

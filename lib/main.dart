@@ -1,9 +1,13 @@
 import 'package:dart_pdf_editor_assets/dart_pdf_editor_assets.dart';
 import 'package:flutter/material.dart';
 
-import 'services/incoming.dart';
+import 'services/android.dart';
+import 'services/drafts.dart';
+import 'services/files.dart';
+import 'services/licenses.dart';
 import 'ui/actions.dart';
 import 'ui/common.dart';
+import 'ui/home_cards.dart';
 import 'ui/merge_page.dart';
 import 'ui/scan_page.dart';
 import 'ui/text_page.dart';
@@ -11,6 +15,7 @@ import 'ui/text_page.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerBundledEditorAssets();
+  registerLicenses();
   runApp(const PdfForgeApp());
 }
 
@@ -29,17 +34,27 @@ class _PdfForgeAppState extends State<PdfForgeApp> {
     super.initState();
     // Il Navigator esiste solo dopo il primo frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      IncomingFiles.listen(
-        onFile: (f) {
-          final ctx = _navigatorKey.currentContext;
-          if (ctx != null) openEditor(ctx, f.bytes, f.name);
-        },
+      Drafts.refresh();
+      Android.listenFiles(
+        onFiles: _received,
         onError: (e) {
           final ctx = _navigatorKey.currentContext;
-          if (ctx != null) toast(ctx, 'Impossibile aprire il PDF: $e');
+          if (ctx != null) toast(ctx, 'Impossibile aprire il PDF: ${describeError(e)}');
         },
       );
     });
+  }
+
+  /// PDF arrivati da un'altra app: uno si apre, più di uno si uniscono.
+  Future<void> _received(List<PickedFile> files) async {
+    final ctx = _navigatorKey.currentContext;
+    if (ctx == null) return;
+    if (files.length > 1) {
+      _push(ctx, MergePage(files: files));
+      return;
+    }
+    final f = await unlockPdf(ctx, files.single);
+    if (f != null && ctx.mounted) await openEditor(ctx, f);
   }
 
   @override
@@ -109,11 +124,12 @@ class HomePage extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('PDFForge')),
+      appBar: AppBar(title: const Text('PDFForge'), actions: const [HomeMenu()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
+            const DraftsCard(),
             Card(
               color: scheme.primaryContainer,
               child: InkWell(
@@ -142,6 +158,7 @@ class HomePage extends StatelessWidget {
                 ),
               ),
             ),
+            const DefaultAppCard(),
             for (final (title, tools) in _sections) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
