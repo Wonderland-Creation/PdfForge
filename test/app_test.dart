@@ -173,7 +173,7 @@ void main() {
 
     // una modifica
     final session = editor(tester).controller!;
-    session.rotatePage(0, 90);
+    session.rotatePages([0], 90);
     await until(tester, () => shown('• protetto.pdf'), 'segno di modifica');
     await until(tester, () => drafts.listSync().length == 2, 'bozza sul telefono');
     final draft = drafts.listSync().whereType<File>().firstWhere((f) => f.path.endsWith('.pdf'));
