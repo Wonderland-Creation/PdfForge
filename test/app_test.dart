@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
 import 'package:pdfforge/main.dart';
 import 'package:pdfforge/services/drafts.dart';
+import 'package:pdfforge/ui/cie_sheet.dart';
 
 import 'support/sim_cie.dart';
 import 'support/test_key.dart';
@@ -33,6 +34,9 @@ class _Phone {
   Uint8List? written, created;
   String? createdName;
   SimCie? card;
+
+  /// La carta si stacca subito dopo aver contato un PIN errato, prima di rispondere.
+  bool loseOnWrongPin = false;
   final held = <String>{};
 
   Future<Object?> handle(MethodCall call) async {
@@ -68,7 +72,13 @@ class _Phone {
       case 'nfcState':
         return 'on';
       case 'transceive':
-        return card!.transceive(a as Uint8List);
+        final before = card!.attempts;
+        final answer = card!.transceive(a as Uint8List);
+        if (loseOnWrongPin && card!.attempts < before) {
+          loseOnWrongPin = false;
+          throw PlatformException(code: 'lost');
+        }
+        return answer;
       default:
         return null;
     }
@@ -103,6 +113,7 @@ void main() {
   setUp(() {
     drafts = Directory.systemTemp.createTempSync('bozze');
     Drafts.forgetFolder();
+    CieAttempts.forget();
   });
 
   Future<_Phone> start(WidgetTester tester) async {
@@ -269,5 +280,68 @@ void main() {
     await shot(tester, '8_firmato');
     File('${shots.path}/firmato.pdf').writeAsBytesSync(phone.created!);
     expect(phone.calls, contains('nfcStop'));
+  }, skip: !fixture);
+
+  testWidgets('CIE: se il contatto cade sul PIN non lo rimanda, e l\'ultimo tentativo si ricorda',
+      (tester) async {
+    late _Phone phone;
+    final (n, d) = testKey();
+    final card = SimCie(
+        modulus: n, privateExponent: d, certificate: File('test/fixtures/cie.der').readAsBytesSync());
+    Future<void> toPin() async {
+      phone = await start(tester);
+      phone.card = card;
+      await open(tester, phone, 'contratto.pdf');
+      await until(tester, () => shown(PdfEditorView), 'editor');
+      await rest(tester);
+      await tester.tap(find.byTooltip('Esporta e strumenti'));
+      await rest(tester);
+      await tester.tap(find.text('Firma digitale').last);
+      await until(tester, () => shown('(CIE)'), 'scelta della firma');
+      await rest(tester);
+      await tester.tap(find.textContaining('(CIE)'));
+      await rest(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Firma'));
+      await until(tester, () => shown('PIN della CIE'), 'PIN');
+      await rest(tester);
+    }
+
+    Future<void> go([String? value]) async {
+      if (value != null) await tester.enterText(find.byType(TextField).last, value);
+      await rest(tester);
+      await tester.tap(find.text('Continua'));
+      await until(tester, () => shown('Appoggia la carta'), 'attesa carta');
+      await phone.tap('ready');
+    }
+
+    await toPin();
+    phone.loseOnWrongPin = true;
+    await go('11111111');
+    await until(tester, () => shown('Ricontrolla le cifre'), 'torna al PIN');
+    await rest(tester);
+    expect(card.attempts, 2);
+    expect(find.text('11111111'), findsOneWidget); // in chiaro, da ricontrollare
+    await shot(tester, '9_ricontrolla');
+    await phone.tap('ready'); // carta riappoggiata: non deve partire niente
+    await rest(tester);
+    expect(card.attempts, 2);
+    await go('22222222');
+    await until(tester, () => shown('resta 1 solo tentativo'), 'ultimo tentativo');
+    expect(card.attempts, 1);
+
+    // app chiusa e riaperta
+    await tester.pumpWidget(const SizedBox());
+    await rest(tester);
+    CieAttempts.forget();
+    await toPin();
+    await until(tester, () => shown('Sono sicuro del PIN'), 'conferma per l\'ultimo tentativo');
+    await tester.enterText(find.byType(TextField).last, '12345678');
+    await rest(tester);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continua')).onPressed, isNull);
+    await tester.tap(find.text('Sono sicuro del PIN'));
+    await go();
+    await until(tester, () => phone.created != null, 'PDF firmato');
+    expect(CieAttempts.left, isNull);
+    expect(File('${drafts.path}/tentativi_cie').existsSync(), isFalse);
   }, skip: !fixture);
 }

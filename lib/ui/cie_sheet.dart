@@ -1,4 +1,7 @@
 
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,8 +20,51 @@ Future<Uint8List?> showCieSheet(BuildContext context, CieJob job) => showModalBo
       builder: (_) => _CieSheet(job),
     );
 
-/// Tentativi rimasti dopo l'ultimo PIN errato, finché l'app resta aperta.
-int? _attemptsLeft;
+/// Tentativi rimasti dopo l'ultimo PIN errato (null = nessun errore noto).
+///
+/// La carta li dice solo quando il PIN è sbagliato: il numero resta su file, così l'avviso
+/// «ultimo tentativo» c'è anche dopo aver chiuso e riaperto l'app.
+class CieAttempts {
+  CieAttempts._();
+
+  static int? left;
+  static bool _loaded = false;
+
+  static Future<File> _file() async => File('${await Android.draftsDir()}/tentativi_cie');
+
+  static Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final f = await _file();
+      if (f.existsSync()) left = int.tryParse((await f.readAsString()).trim());
+    } catch (e) {
+      debugPrint('Tentativi della CIE non leggibili: $e');
+    }
+  }
+
+  static Future<void> set(int? value) async {
+    left = value;
+    try {
+      final f = await _file();
+      if (value != null) {
+        await f.parent.create(recursive: true);
+        await f.writeAsString('$value', flush: true);
+      } else if (f.existsSync()) {
+        await f.delete();
+      }
+    } catch (e) {
+      debugPrint('Tentativi della CIE non salvati: $e');
+    }
+  }
+
+  /// Per le prove: come riaprire l'app.
+  @visibleForTesting
+  static void forget() {
+    left = null;
+    _loaded = false;
+  }
+}
 
 enum _Step { pin, waiting, working, blocked }
 
@@ -44,6 +90,9 @@ class _CieSheetState extends State<_CieSheet> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkNfc();
+    CieAttempts.load().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -64,7 +113,7 @@ class _CieSheetState extends State<_CieSheet> with WidgetsBindingObserver {
     if (mounted) setState(() => _nfcOff = off);
   }
 
-  bool get _last => _attemptsLeft == 1;
+  bool get _last => CieAttempts.left == 1;
   bool get _canGo => _pin.text.length == 8 && (!_last || _sure) && !_nfcOff;
 
   Future<void> _wait() async {
@@ -104,13 +153,17 @@ class _CieSheetState extends State<_CieSheet> with WidgetsBindingObserver {
       _step = _Step.working;
       _error = null;
     });
+    // Vero da quando il PIN parte a quando la carta risponde.
+    var checkingPin = false;
     try {
       final card = CieCard(Android.transceive);
       show('Leggo la carta…');
       await card.open();
       show('Controllo il PIN…');
+      checkingPin = true;
       await card.verifyPin(_pin.text);
-      _attemptsLeft = null;
+      checkingPin = false;
+      await CieAttempts.set(null);
       show('Leggo il certificato…');
       final certificate = await card.readCertificate();
       show('Firmo il documento…');
@@ -118,16 +171,30 @@ class _CieSheetState extends State<_CieSheet> with WidgetsBindingObserver {
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.pop(context, signed);
     } on CardLostException {
+      if (checkingPin) {
+        // La carta può aver già contato il tentativo: rimandare lo stesso PIN da soli ne brucerebbe
+        // un altro. Si torna alle cifre, in chiaro, e decide chi firma.
+        await CieAttempts.set(((CieAttempts.left ?? 3) - 1).clamp(1, 3));
+        _hidden = false;
+        _sure = false;
+        await Android.stopReader();
+        _back(
+            _Step.pin,
+            'Contatto perso mentre la carta controllava il PIN: il tentativo può essere già contato. '
+            'Ricontrolla le cifre, poi «Continua».');
+        return;
+      }
       _back(_Step.waiting, 'Contatto perso: riappoggia la carta e tienila ferma');
     } on CieException catch (e) {
       switch (e.error) {
         case CieError.wrongPin:
-          _attemptsLeft = e.attempts;
+          await CieAttempts.set(e.attempts);
           _pin.clear();
           _sure = false;
           await Android.stopReader();
           _back(_Step.pin, '$e');
         case CieError.blocked:
+          await CieAttempts.set(null); // col PUK si riparte da tre
           await Android.stopReader();
           _back(_Step.blocked, '$e');
         case CieError.notCie || CieError.protocol:

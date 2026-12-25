@@ -31,7 +31,7 @@ Quando usi "Condividi", il file viene passato all'app che scegli tu (ad esempio 
 
 ## Firma digitale
 
-**Con la carta d'identità elettronica (CIE)**: l'app legge la carta via NFC solo mentre firmi. Il PIN serve per quella firma e non viene salvato. Dalla carta l'app legge il certificato, che contiene nome, cognome e codice fiscale: finisce nel PDF firmato, come previsto dallo standard, e in nessun altro posto. Nulla viene inviato in rete.
+**Con la carta d'identità elettronica (CIE)**: l'app legge la carta via NFC solo mentre firmi. Il PIN serve per quella firma e non viene salvato; se è sbagliato, l'app ricorda solo quanti tentativi restano, per avvisarti prima dell'ultimo. Dalla carta l'app legge il certificato, che contiene nome, cognome e codice fiscale: finisce nel PDF firmato, come previsto dallo standard, e in nessun altro posto. Nulla viene inviato in rete.
 
 **Con un certificato**: scegli tu il file del certificato (.p12 / .pfx) e ne inserisci la password. Il certificato e la chiave privata vengono letti solo nella memoria dell'app per il tempo in cui è aperta: non vengono salvati, copiati altrove né inviati. Nel PDF firmato finisce solo la parte pubblica del certificato, come previsto dallo standard di firma PAdES.
 
@@ -51,4 +51,4 @@ Per domande: https://github.com/Wonderland-Creation/PdfForge/issues
 
 # PDFForge Privacy Policy (English)
 
-PDFForge does not collect, transmit or share any personal data. PDF files are processed only on your device and saved only where you choose. The app has no accounts, analytics, ads or third-party tracking SDKs. It works offline; the only network access is a one-time, user-confirmed download of the OCR model (no user data is sent). Unsaved edits are kept as a draft in the app's private storage on the device (excluded from backup) and deleted once you save or discard them. Signing certificates (.p12/.pfx), PDF passwords and the PIN of the Italian electronic ID card (read over NFC only while signing) are held in memory only and never stored or transmitted. Contact: https://github.com/Wonderland-Creation/PdfForge/issues
+PDFForge does not collect, transmit or share any personal data. PDF files are processed only on your device and saved only where you choose. The app has no accounts, analytics, ads or third-party tracking SDKs. It works offline; the only network access is a one-time, user-confirmed download of the OCR model (no user data is sent). Unsaved edits are kept as a draft in the app's private storage on the device (excluded from backup) and deleted once you save or discard them. Signing certificates (.p12/.pfx), PDF passwords and the PIN of the Italian electronic ID card (read over NFC only while signing) are held in memory only and never stored or transmitted; after a wrong PIN the app only remembers how many attempts are left, to warn you before the last one. Contact: https://github.com/Wonderland-Creation/PdfForge/issues
